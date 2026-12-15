@@ -5,6 +5,7 @@ import {
   getLocalizedOriginLabel,
   getLocalizedProductFields,
   getLocalizedSectionLabel,
+  getProductSourceCurrency,
   isArabicLang,
   isRtlLang,
   tUi,
@@ -27,6 +28,7 @@ interface ProductCardProps {
   isCompared?: boolean;
   onToggleCompare?: (id: string) => void;
   compactMobile?: boolean;
+  priorityImage?: boolean;
 }
 
 export const ProductCard = memo(function ProductCard({
@@ -41,6 +43,7 @@ export const ProductCard = memo(function ProductCard({
   isCompared = false,
   onToggleCompare,
   compactMobile = false,
+  priorityImage = false,
 }: ProductCardProps) {
   const [imageError, setImageError] = useState(false);
   const isEn = !isArabicLang(lang);
@@ -54,6 +57,9 @@ export const ProductCard = memo(function ProductCard({
   const sectionLabel = getLocalizedSectionLabel(product.section, lang);
   const localized = getLocalizedProductFields(product, lang, translatedCatalog);
   const displayPrice = formatProductPrimaryPrice(product, lang, currency, liveFxRates);
+  const activeCurrency = (currency || (isEn ? 'USD' : 'DZD')).toUpperCase();
+  const showSourceCheckoutPrice =
+    Boolean(product.secondaryPrice) && getProductSourceCurrency(product) !== activeCurrency;
   const showImage = Boolean(product.imageUrl) && !imageError;
 
   return (
@@ -68,27 +74,19 @@ export const ProductCard = memo(function ProductCard({
               ? `View ${localized.title} on order page`
               : `عرض ${localized.title} على صفحة الطلب`
           }
-          className="relative block h-full w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#FF9900]"
+          className="relative block h-full w-full overflow-hidden bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#FF9900]"
         >
           {showImage ? (
-            <>
-              {product.imageFit !== 'cover' && (
-                <ResilientImage
-                  src={product.imageUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-85 blur-xl saturate-125"
-                />
-              )}
-              <ResilientImage
-                src={product.imageUrl}
-                alt={localized.title}
-                onAllFailed={() => setImageError(true)}
-                className={`relative z-10 h-full w-full contrast-[1.04] saturate-[1.06] transition-transform duration-300 group-hover:scale-[1.03] ${
-                  product.imageFit === 'cover' ? 'object-cover' : 'object-contain'
-                }`}
-              />
-            </>
+            <ResilientImage
+              src={product.imageUrl}
+              alt={localized.title}
+              loading={priorityImage ? 'eager' : 'lazy'}
+              fetchPriority={priorityImage ? 'high' : undefined}
+              onAllFailed={() => setImageError(true)}
+              className={`relative z-0 h-full w-full contrast-[1.04] saturate-[1.06] transition-transform duration-300 group-hover:scale-[1.03] ${
+                product.imageFit === 'cover' ? 'object-cover' : 'object-contain'
+              }`}
+            />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#101420] to-[#1A1F32] p-3 sm:p-4 text-center">
               <Package className="h-7 w-7 sm:h-8 sm:w-8 text-[#64748B]" aria-hidden="true" />
@@ -100,7 +98,7 @@ export const ProductCard = memo(function ProductCard({
         </a>
 
         <div
-          className={`absolute ${
+          className={`absolute z-20 ${
             compactMobile ? 'top-2' : 'top-2.5 sm:top-3'
           } ${
             isRtl
@@ -211,7 +209,7 @@ export const ProductCard = memo(function ProductCard({
               >
                 {displayPrice}
               </p>
-              {!isEn && product.secondaryPrice && (currency || 'DZD').toUpperCase() === 'DZD' && (
+              {showSourceCheckoutPrice && (
                 <span
                   dir="ltr"
                   className={`tabular-nums font-semibold text-[#94A3B8] ${

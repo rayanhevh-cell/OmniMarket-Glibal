@@ -15,6 +15,7 @@ import {
   Store,
   Ticket,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   formatNoonDiscount,
@@ -309,6 +310,7 @@ export function StorePlatformsSection({
 
   const [aliExpanded, setAliExpanded] = useState(false);
   const [banggoodExpanded, setBanggoodExpanded] = useState(false);
+  const [banggoodFlashOpen, setBanggoodFlashOpen] = useState(false);
   const [noonExpanded, setNoonExpanded] = useState(false);
   const [temuExpanded, setTemuExpanded] = useState(false);
 
@@ -371,6 +373,11 @@ export function StorePlatformsSection({
         p.affiliateUrl.toLowerCase().includes('banggood'),
       ),
     [products],
+  );
+
+  const banggoodFlashDeals = useMemo(
+    () => banggoodAll.filter((p) => p.isFlashDeal),
+    [banggoodAll],
   );
 
   const temuAll = useMemo(
@@ -932,6 +939,85 @@ export function StorePlatformsSection({
               </div>
             </div>
 
+            {/* Compact Flash Deals Small Box (Banggood) */}
+            {banggoodFlashDeals.length > 0 && (
+              <div className="relative z-10 mb-4 sm:mb-5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setBanggoodFlashOpen((prev) => !prev)}
+                    aria-expanded={banggoodFlashOpen}
+                    aria-controls="banggood-flash-deals-panel"
+                    className={`group relative flex h-[86px] w-[96px] sm:h-[94px] sm:w-[108px] flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-all cursor-pointer ${
+                      banggoodFlashOpen
+                        ? 'border-[#FF6E00] bg-gradient-to-br from-[#FF6E00]/30 via-[#EA580C]/20 to-[#1A0D04] shadow-[0_0_24px_rgba(255,110,0,0.4)]'
+                        : 'border-[#FF6E00]/45 bg-gradient-to-br from-[#231206] via-[#160D06] to-[#0D0A08] hover:border-[#FB923C] hover:shadow-[0_0_18px_rgba(255,110,0,0.28)]'
+                    }`}
+                  >
+                    <span className="tabular-nums absolute top-1.5 end-1.5 rounded bg-[#FF6E00] px-1.5 py-0.5 text-[10px] font-black leading-none text-[#111827]">
+                      {banggoodFlashDeals.length}
+                    </span>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FF6E00]/20 text-[#FB923C] ring-1 ring-[#FF6E00]/40 group-hover:scale-105 transition-transform">
+                      <Zap className="h-4 w-4 fill-current" aria-hidden="true" />
+                    </span>
+                    <span className="text-[11px] font-extrabold leading-tight text-white">
+                      {isEn ? 'Flash Deals' : 'عروض فلاش'}
+                    </span>
+                  </button>
+                </div>
+
+                {banggoodFlashOpen && (
+                  <div
+                    id="banggood-flash-deals-panel"
+                    className="mt-3 rounded-2xl border border-[#FF6E00]/45 bg-gradient-to-br from-[#1C0F06]/95 via-[#120C08]/95 to-[#0B0D14]/95 p-3.5 sm:p-5 shadow-[0_16px_40px_-18px_rgba(255,110,0,0.4)]"
+                  >
+                    <div className="mb-3.5 flex items-center justify-between gap-2 border-b border-[#FF6E00]/25 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <Zap className="h-4 w-4 text-[#FB923C] fill-current" aria-hidden="true" />
+                        <h4 className="text-sm sm:text-base font-extrabold text-white">
+                          {isEn ? 'Banggood Flash Deals' : 'عروض فلاش Banggood'}
+                        </h4>
+                        <span className="tabular-nums rounded-md border border-[#FF6E00]/40 bg-[#FF6E00]/15 px-2 py-0.5 text-[11px] font-bold text-[#FDBA74]">
+                          {banggoodFlashDeals.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBanggoodFlashOpen(false)}
+                        aria-label={isEn ? 'Close Flash Deals' : 'إغلاق عروض فلاش'}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-[#CBD5E1] transition-colors hover:border-[#FF6E00]/50 hover:text-white cursor-pointer"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+                      {banggoodFlashDeals.map((product) => (
+                        <div
+                          key={`banggood-flash-${product.id}`}
+                          className="flex rounded-2xl p-[1.5px] bg-gradient-to-b from-[#FF6E00]/75 via-[#F59E0B]/40 to-white/10 [&>article]:w-full [&>article]:border-transparent [&>article]:rounded-[14px]"
+                        >
+                          <ProductCard
+                            lang={lang}
+                            currency={currency}
+                            liveFxRates={liveFxRates}
+                            translatedCatalog={translatedCatalog}
+                            product={product}
+                            isSaved={savedIds.includes(product.id)}
+                            onToggleSave={onToggleSave}
+                            onQuickView={onQuickView}
+                            isCompared={compareIds.includes(product.id)}
+                            onToggleCompare={onToggleCompare}
+                            compactMobile
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Banggood Products View */}
             {banggoodFiltered.length === 0 ? (
               <div className="relative z-10 rounded-xl border border-white/10 bg-[#0A0C12] px-6 py-10 text-center">
@@ -1216,27 +1302,19 @@ export function StorePlatformsSection({
                           aria-label={isEn ? `Shop ${item.title} on Noon` : `تسوق ${item.title} على نون`}
                           className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[#080A11] block"
                         >
-                          <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+                          <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)]">
                             {hasImage ? (
-                              <>
-                                <ResilientImage
-                                  src={item.imageUrl}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-85 blur-xl saturate-125"
-                                />
-                                <ResilientImage
-                                  src={item.imageUrl}
-                                  alt={item.title}
-                                  onAllFailed={() =>
-                                    setFailedNoonImages((prev) => ({
-                                      ...prev,
-                                      [item.id]: true,
-                                    }))
-                                  }
-                                  className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
-                                />
-                              </>
+                              <ResilientImage
+                                src={item.imageUrl}
+                                alt={item.title}
+                                onAllFailed={() =>
+                                  setFailedNoonImages((prev) => ({
+                                    ...prev,
+                                    [item.id]: true,
+                                  }))
+                                }
+                                className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
                             ) : (
                               <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#141205] p-3 text-center">
                                 <Sparkles className="h-7 w-7 sm:h-8 sm:w-8 text-[#FACC15]" aria-hidden="true" />

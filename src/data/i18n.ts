@@ -16,10 +16,14 @@ import {
   COUNTRY_TO_LANG,
   countryCodeToFlag,
   DA_PER_USD,
+  formatAmountInCurrency,
   formatExchangeRateSummary,
   getCountryDisplayName,
+  getCurrencyRatePerUsd,
   getPreferredSectionOrderForRegion,
   getRegionZone,
+  getRuntimeFxRates,
+  HISTORICAL_DA_PER_USD,
   LANGUAGE_MAP,
   CURRENCY_MAP,
   TIMEZONE_TO_COUNTRY,
@@ -43,13 +47,17 @@ export {
   AED_PER_USD,
   countryCodeToFlag,
   DA_PER_USD,
+  formatAmountInCurrency,
   formatExchangeRateSummary,
   formatUsdInCurrency,
   getCountryDisplayName,
   getCurrencyOption,
+  getCurrencyRatePerUsd,
   getLanguageOption,
   getPreferredSectionOrderForRegion,
   getRegionZone,
+  getRuntimeFxRates,
+  HISTORICAL_DA_PER_USD,
   isArabicLang,
   isRtlLang,
   refreshLiveExchangeRates,
@@ -66,23 +74,75 @@ export interface TranslatedProductCopy {
   description?: string;
 }
 
-export function parseSecondaryUsd(secondaryPrice?: string): number | null {
+export function parseSecondaryPriceMeta(
+  secondaryPrice?: string,
+): { currency: 'EUR' | 'USD'; amount: number } | null {
   if (!secondaryPrice) return null;
   const match = secondaryPrice.replace(/,/g, '').match(/([0-9]+(?:\.[0-9]+)?)/);
   if (!match) return null;
   const val = parseFloat(match[1]);
   if (!Number.isFinite(val) || val <= 0) return null;
   if (secondaryPrice.includes('€') || /EUR/i.test(secondaryPrice)) {
-    return val / 0.92;
+    return { currency: 'EUR', amount: val };
   }
-  return val;
+  return { currency: 'USD', amount: val };
 }
 
-export function getProductUsdAmount(product: Product): number {
-  const exact = parseSecondaryUsd(product.secondaryPrice);
+export function getProductSourceCurrency(product: Product): string {
+  const sec = parseSecondaryPriceMeta(product.secondaryPrice);
+  if (sec) return sec.currency;
+  if (product.origin === 'local') return 'DZD';
+  return 'USD';
+}
+
+export function parseSecondaryUsd(
+  secondaryPrice?: string,
+  overrideRates?: Record<string, number>,
+): number | null {
+  const meta = parseSecondaryPriceMeta(secondaryPrice);
+  if (!meta) return null;
+  if (meta.currency === 'EUR') {
+    const eurPerUsd = getCurrencyRatePerUsd('EUR', overrideRates);
+    return meta.amount / (eurPerUsd > 0 ? eurPerUsd : 0.9269);
+  }
+  return meta.amount;
+}
+
+export function getProductUsdAmount(
+  product: Product,
+  overrideRates?: Record<string, number>,
+): number {
+  const exact = parseSecondaryUsd(product.secondaryPrice, overrideRates);
   if (exact !== null) return exact;
   if (!product.priceDa || product.priceDa <= 0) return 0;
-  return product.priceDa / DA_PER_USD;
+  if (product.origin === 'local') {
+    const liveDzd = getCurrencyRatePerUsd('DZD', overrideRates);
+    return product.priceDa / (liveDzd > 0 ? liveDzd : DA_PER_USD);
+  }
+  return product.priceDa / HISTORICAL_DA_PER_USD;
+}
+
+export function getProductNativePriceInCurrency(
+  product: Product,
+  currencyCode: string,
+  overrideRates?: Record<string, number>,
+): number {
+  if (!product.priceDa || product.priceDa <= 0) return 0;
+  const upper = String(currencyCode || 'DZD').toUpperCase();
+  if (product.origin === 'local' && upper === 'DZD') {
+    return product.priceDa;
+  }
+  const sec = parseSecondaryPriceMeta(product.secondaryPrice);
+  if (sec) {
+    if (sec.currency === upper) {
+      return sec.amount;
+    }
+    const sourceRate = getCurrencyRatePerUsd(sec.currency, overrideRates);
+    const targetRate = getCurrencyRatePerUsd(upper, overrideRates);
+    return sec.amount * (targetRate / (sourceRate > 0 ? sourceRate : 1));
+  }
+  const usd = getProductUsdAmount(product, overrideRates);
+  return usd * getCurrencyRatePerUsd(upper, overrideRates);
 }
 
 export function formatUsd(amount: number): string {
@@ -103,20 +163,25 @@ export function formatProductPrimaryPrice(
     currency || getLanguageOption(lang).defaultCurrency || 'DZD'
   ).toUpperCase();
 
-  if (product.priceDa <= 0) {
+  if (product.priceDa <= 0 && !parseSecondaryPriceMeta(product.secondaryPrice)) {
     if (product.affiliateUrl.toLowerCase().includes('temu')) {
       return isArabicLang(lang) ? 'السعر على صفحة Temu' : 'Check price on Temu';
     }
     return isArabicLang(lang) ? 'السعر على صفحة المنتج' : 'Price on product page';
   }
-  if (activeCurrency === 'DZD' && product.priceFormatted) {
-    return product.priceFormatted;
-  }
-  return formatUsdInCurrency(getProductUsdAmount(product), activeCurrency, overrideRates);
+
+  const converted = getProductNativePriceInCurrency(product, activeCurrency, overrideRates);
+  return formatAmountInCurrency(converted, activeCurrency);
 }
 
-export function formatUsdTotal(products: Product[]): string {
-  const total = products.reduce((sum, item) => sum + getProductUsdAmount(item), 0);
+export function formatUsdTotal(
+  products: Product[],
+  overrideRates?: Record<string, number>,
+): string {
+  const total = products.reduce(
+    (sum, item) => sum + getProductUsdAmount(item, overrideRates),
+    0,
+  );
   return formatUsd(total);
 }
 
@@ -126,16 +191,11 @@ export function formatProductsTotal(
   overrideRates?: Record<string, number>,
 ): string {
   const upper = currency.toUpperCase();
-  if (upper === 'DZD') {
-    const totalDa = products.reduce((sum, item) => sum + (item.priceDa || 0), 0);
-    if (totalDa <= 0) return '0.00 DA';
-    return `${new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(totalDa)} DA`;
-  }
-  const totalUsd = products.reduce((sum, item) => sum + getProductUsdAmount(item), 0);
-  return formatUsdInCurrency(totalUsd, upper, overrideRates);
+  const total = products.reduce(
+    (sum, item) => sum + getProductNativePriceInCurrency(item, upper, overrideRates),
+    0,
+  );
+  return formatAmountInCurrency(total, upper);
 }
 
 export function formatNoonPrice(
@@ -155,7 +215,8 @@ export function formatNoonPrice(
   if (activeCurrency === 'AED') {
     return `${clean.toFixed(2)} AED`;
   }
-  const usd = clean / AED_PER_USD;
+  const aedPerUsd = getCurrencyRatePerUsd('AED', overrideRates);
+  const usd = clean / (aedPerUsd > 0 ? aedPerUsd : AED_PER_USD);
   return formatUsdInCurrency(usd, activeCurrency, overrideRates);
 }
 
@@ -1306,10 +1367,10 @@ const PRODUCT_EN: Record<string, LocalizedProductCopy> = {
       'Ultra-clear 9H tempered glass screen protector and camera lens film set tailored for DJI Osmo Pocket 3, shielding both the rotating touchscreen and gimbal lens from scratches, dust, and impacts with crystal transparency from Temu at 203.74 DA / €1.37 (70% OFF down from 678.15 DA / €4.56 — save 474.41 DA).',
   },
   'prod-182': {
-    title: "Men's 2-Piece Los Angeles 79 Pinstripe Jersey T-Shirt & Shorts Set (66% OFF)",
+    title: "Men's 2-Piece Los Angeles 79 Pinstripe Jersey T-Shirt & Shorts Set (61% OFF)",
     categoryLabel: 'T-Shirts Hub',
     description:
-      "Streetwear-inspired men's 2-piece summer outfit featuring a white vertical-pinstripe crewneck short-sleeve jersey tee with black trim and bold Los Angeles 79 graphics, paired with matching drawstring athletic shorts from Temu at 1,320.61 DA / €8.88 (66% OFF down from 3,869.63 DA / €26.02 — save 2,549.02 DA).",
+      "Streetwear-inspired men's 2-piece summer outfit featuring a white vertical-pinstripe crewneck short-sleeve jersey tee with black trim and bold Los Angeles 79 graphics, paired with matching drawstring athletic shorts from Temu at 1,331.02 DA / €8.95 (61% OFF down from 3,450.24 DA / €23.20 — save 2,119.22 DA).",
   },
   'prod-183': {
     title: "Women's Embroidered Sun, Moon & Moth Knitted V-Neck Cardigan Sweater (66% OFF)",
@@ -1337,7 +1398,7 @@ const PRODUCT_EN: Record<string, LocalizedProductCopy> = {
   },
   'prod-187': {
     title: "Men's Dark Grey Wide-Leg Bubble Letter Graphic Sweatpants — Double Waistband (70% OFF)",
-    categoryLabel: 'T-Shirts Hub',
+    categoryLabel: 'Apparel & Pants',
     description:
       "Streetwear-style men's charcoal grey wide-leg straight sweatpants with a layered white faux-waistband ('FASHION' woven patch), crisp white drawstring, and oversized white wraparound bubble-letter graphics from Temu at 1,722.15 DA / €11.58 (70% OFF down from 5,786.59 DA / €38.91 — save 4,064.44 DA).",
   },
@@ -1346,6 +1407,234 @@ const PRODUCT_EN: Record<string, LocalizedProductCopy> = {
     categoryLabel: 'T-Shirts Hub',
     description:
       "Warm men's winter crewneck pullover in deep burgundy featuring minimal white script embroidery on the chest and a thick, plush beige sherpa fleece interior lining for cozy cold-weather insulation from Temu at 2,438.97 DA / €16.40 (66% OFF down from 7,133.97 DA / €47.97 — save 4,695.00 DA).",
+  },
+  'prod-189': {
+    title: 'ENJOYWOOD Adjustable 2-in-1 Invisible Fastener Slotting Bracket & Mortising Jig for Wood Trimmer Router (55% OFF)',
+    categoryLabel: 'Tools & Hardware',
+    description:
+      'Precision-machined ENJOYWOOD adjustable 2-in-1 aluminum invisible fastener slotting bracket and drawer handle punching template for wood trimmers and routers, featuring an engraved millimeter scale and knurled brass thumbscrews from Banggood at 2,461.39 DA / US$17.99 (55% OFF down from 5,471.43 DA / US$39.99 — save 3,010.04 DA).',
+  },
+  'prod-190': {
+    title: 'ENJOYWOOD Bench-Top Router Table Workbench with Miter Gauge, Profile Fence & Dust Port (38% OFF)',
+    categoryLabel: 'Tools & Hardware',
+    description:
+      'Heavy-duty ENJOYWOOD bench-top router table workbench compatible with most routers, equipped with an anodized aluminum profile fence system, precision miter gauge, transparent bit guard, integrated dust collection port, and rigid steel stand from Banggood at 34,203.63 DA / US$249.99 (38% OFF down from 54,726.63 DA / US$399.99 — save 20,523.00 DA).',
+  },
+  'prod-191': {
+    title: 'ENJOYWOOD Hooked On Wood Precision Router Table Rail Coping Sled for Cabinet Doors & Drawers (47% OFF)',
+    categoryLabel: 'Tools & Hardware',
+    description:
+      'Precision ENJOYWOOD × Hooked On Wood safety rail coping sled for router tables, engineered for clean, tear-free tenon and rail coping cuts on cabinet door joints and drawer fronts, featuring dual quick-release toggle clamps, clear acrylic guide fence, and ergonomic push knobs from Banggood at 17,785.23 DA / US$129.99 (47% OFF down from 33,348.51 DA / US$243.74 — save 15,563.28 DA).',
+  },
+  'prod-192': {
+    title: 'HONGDUI H040 BenchTop Quick-Mount MFT Hinge System for T-Slot Tracks, Woodworking & Routing',
+    categoryLabel: 'Tools & Hardware',
+    description:
+      'Universal precision-machined aluminum and stainless steel HONGDUI H040 BenchTop quick-mount MFT hinge system compatible with T-slot extrusion tracks and major guide rails (Mafell, Makita, Festool, DeWalt, Bosch), delivering repeatable quad-setup alignment for woodworking and routing from Banggood at 25,447.15 DA / US$185.99.',
+  },
+  'prod-193': {
+    title: 'X10 Ultra 128GB 3D 4K Retro TV Game Stick with 4 Wireless Controllers & 50,000+ Games (Flash Deal)',
+    categoryLabel: 'Computers & Gaming',
+    description:
+      'Plug-and-play X10 Ultra 4K HDR 3D retro TV video game stick powered by S905X3 with 128GB storage preloaded with 50,000+ classic games across 50+ emulators, bundled with four 2.4G wireless controllers, dual USB receivers, and HDMI cable from Banggood Flash Deals at 9,712.85 DA / US$70.99 (5% OFF down from 10,260.13 DA / US$74.99 — save 547.28 DA).',
+  },
+  'prod-194': {
+    title: 'X10 Pro 128GB 4K Retro TV Game Stick with Dual 2.4G Wireless Controllers & 50,000+ Games (Flash Deal)',
+    categoryLabel: 'Computers & Gaming',
+    description:
+      'Plug-and-play X10 Pro 4K Ultra HD 3D retro TV game stick running EmuELEC 4.7 with 128GB storage preloaded with 50,000+ classic games, HD HDMI output, and dual 2.4G wireless gamepads bundled with USB receiver and power cables from Banggood Flash Deals at 6,702.81 DA / US$48.99 (18% OFF down from 8,207.83 DA / US$59.99 — save 1,505.02 DA).',
+  },
+  'prod-195': {
+    title: 'M66 128GB 4K HD Retro TV Game Console Stick with Dual 2.4G Wireless Controllers & 30+ Emulators (Flash Deal)',
+    categoryLabel: 'Computers & Gaming',
+    description:
+      'Plug-and-play M66 4K HD retro TV gaming stick powered by a Linux system supporting 30+ classic emulators including PSP with 128GB storage, bundled with dual red and sky-blue 2.4G wireless controllers, HDMI extension cable, and USB-C power cord from Banggood Flash Deals at 7,523.73 DA / US$54.99.',
+  },
+  'prod-196': {
+    title: 'G66 128GB Quad-Core 4K 3D Retro TV Game Console with Dual Wireless Controllers & 35,000+ Games (Flash Deal)',
+    categoryLabel: 'Computers & Gaming',
+    description:
+      'Quad-core G66 retro TV gaming console running an open-source system with 4K 3D output and 128GB storage preloaded with 35,000+ classic games, bundled with dual red and sky-blue wireless controllers for effortless living-room multiplayer from Banggood Flash Deals at 6,839.63 DA / US$49.99.',
+  },
+  'prod-197': {
+    title: 'CX-268 Wireless Gaming Controller with Smart Interactive Display, Hall Joysticks & RGB (26% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Pro CX-268 wireless gamepad featuring a built-in smart interactive display, drift-free Hall Effect joysticks and triggers, RGB joystick rings, dual vibration, Turbo mode, programmable back buttons, and a 1000mAh battery compatible with PS4, Switch, PC, Android, and iOS from Banggood at 4,650.51 DA / US$33.99 (26% OFF down from 6,292.35 DA / US$45.99 — save 1,641.84 DA).',
+  },
+  'prod-198': {
+    title: 'M8 Pro 128GB 4K HD TV Game Console with Dual 2.4G Wireless Controllers & 40,000+ Games (Flash Deal · 8% OFF)',
+    categoryLabel: 'Computers & Gaming',
+    description:
+      'Plug-and-play M8 Pro 4K Ultra HD TV classic arcade console running open-source Linux with 128GB storage preloaded with 40,000+ retro games, bundled with dual white-and-black 2.4G wireless controllers, HDMI extension cable, and USB power cable from Banggood Flash Deals at 5,060.97 DA / US$36.99 (8% OFF down from 5,471.43 DA / US$39.99 — save 410.46 DA).',
+  },
+  'prod-199': {
+    title: 'Blitzwolf BW-S31 240W 6-Port GaN USB PD Desktop Fast Charging Station with Digital Display (46% OFF)',
+    categoryLabel: 'Mobile Phones & Accessories',
+    description:
+      'High-power Blitzwolf BW-S31 240W GaN desktop charging station featuring a live digital wattage display, touch LED ambient lamp, and 6 ports (4x USB-C up to 140W/65W + 2x USB-A 60W QC/PD) built for iPhone 16/15/14/13 Pro Max, MacBook Pro, AirPods, and Apple Watch from Banggood at 5,745.07 DA / US$41.99 (46% OFF down from 10,567.98 DA / US$77.24 — save 4,822.91 DA).',
+  },
+  'prod-200': {
+    title: 'BlitzWolf BW-S33 420W 8-Port GaN USB PD Desktop Fast Charging Station with LCD Display (Coupon BG0e4721)',
+    categoryLabel: 'Mobile Phones & Accessories',
+    description:
+      'Flagship BlitzWolf BW-S33 420W GaN desktop charging station with a smart per-port digital LCD wattage display and 8 high-speed ports (2x 140W USB-C, 4x 100W USB-C, and 2x 60W QC USB-A) for simultaneous fast charging of smartphones, laptops, tablets, and accessories from Banggood (Coupon BG0e4721) at 7,592.14 DA / US$55.49.',
+  },
+  'prod-201': {
+    title: 'BlitzWolf BW-EC2 8-in-1 4000W EU Wall Cube Socket Extender with 4 AC + 2 USB-C + 2 USB-A (37% OFF)',
+    categoryLabel: 'Mobile Phones & Accessories',
+    description:
+      'Compact BlitzWolf BW-EC2 8-in-1 EU-plug wall cube power outlet extender rated up to 4000W with an integrated master power switch, 4 AC Schuko outlets, 2 USB-C ports, and 2 USB-A ports for phones, bedrooms, desks, and travel from Banggood at 2,598.21 DA / US$18.99 (37% OFF down from 4,103.23 DA / US$29.99 — save 1,505.02 DA).',
+  },
+  'prod-202': {
+    title: 'Bakeey WLX-60E 210W 6-Port GaN Desktop Charging Station with Dual Retractable USB-C Cables (24% OFF)',
+    categoryLabel: 'Mobile Phones & Accessories',
+    description:
+      'Innovative Bakeey WLX-60E 210W GaN desktop charging station (EU Plug) featuring dual built-in retractable 30W USB-C stretching cables plus 3x USB-C ports (up to 45W) and 1x 30W USB-A port for iPhone 17/16/15/14, Huawei, OPPO, and VIVO devices from Banggood at 6,155.53 DA / US$44.99 (24% OFF down from 8,071.01 DA / US$58.99 — save 1,915.48 DA).',
+  },
+  'prod-203': {
+    title: 'BlitzWolf BW-S30 175W 6-Port GaN USB PD Slim Desktop Fast Charger with Digital Display (Coupon BG0c3ed8)',
+    categoryLabel: 'Mobile Phones & Accessories',
+    description:
+      'Ultra-slim BlitzWolf BW-S30 175W GaN desktop charger featuring a front LED wattage display and 6 high-output ports (3x 100W USB-C, 1x 20W USB-C, and 2x 60W USB-A) for simultaneous fast charging of phones, tablets, and laptops from Banggood (Coupon BG0c3ed8) at 4,308.46 DA / US$31.49.',
+  },
+  'prod-204': {
+    title: 'Portable Deep-Tissue Electric Massage Gun with 4 Interchangeable Heads & USB-C (65% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Sleek matte-black and champagne-gold portable fascia massage gun featuring 6 adjustable speed levels with a blue LED indicator, USB Type-C charging port, and 4 interchangeable massage heads (round, U-fork, flat, and bullet) for muscle recovery and tension relief from Temu at 1,634.40 DA / €10.99 (65% OFF down from 4,711.37 DA / €31.68 — save 3,076.97 DA).',
+  },
+  'prod-205': {
+    title: 'Ultra-Lightweight 274g White RGB Gaming Headset with 50mm Drivers & Noise-Canceling Mic (63% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Featherlight 274g white RGB over-ear gaming headset built with 50mm deep-bass drivers, an omnidirectional noise-canceling microphone, plush memory foam ear cushions, and adjustable headband—compatible with PC, PS4, PS5, Xbox, and Nintendo Switch from Temu at 1,836.66 DA / €12.35 (63% OFF down from 4,990.96 DA / €33.56 — save 3,154.30 DA).',
+  },
+  'prod-206': {
+    title: 'HXSJ 2-in-1 RGB Gaming Combo: 35-Key One-Handed Keypad with Wrist Rest & Honeycomb Mouse (64% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Complete HXSJ 2-in-1 wired RGB gaming bundle pairing a 35-key black one-handed gaming keypad with ergonomic palm rest and rainbow backlighting alongside a lightweight white honeycomb-shell RGB gaming mouse with DPI button and glowing scroll wheel from Temu at 2,538.61 DA / €17.07 (64% OFF down from 7,061.10 DA / €47.48 — save 4,522.49 DA).',
+  },
+  'prod-207': {
+    title: 'T-WOLF TF880 5-in-1 RGB Gaming Bundle: Keyboard, Mouse, Headset, Dual Speakers & Mouse Pad (63% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'All-in-one T-WOLF TF880 5-piece PC gaming desk kit including a full-size 104-key rainbow RGB keyboard, crackle-light RGB gaming mouse, padded RGB gaming headset with microphone, dual blue-LED desktop stereo speakers, and matching wolf-emblem mouse mat from Temu at 5,753.88 DA / €38.69 (63% OFF down from 15,500.81 DA / €104.23 — save 9,746.93 DA).',
+  },
+  'prod-208': {
+    title: 'QEOME Racing Game Steering Wheel with Built-In Gear Shifter & LED Indicators (54% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Immersive QEOME D-shaped sim racing steering wheel featuring metallic silver faceplate accents, full D-pad and action buttons, blue LED status indicators, and an integrated manual gear shifter lever for realistic driving games from Temu at 15,161.74 DA / €101.95 (54% OFF down from 33,059.88 DA / €222.30 — save 17,898.14 DA).',
+  },
+  'prod-209': {
+    title: 'Beast of Reincarnation — PlayStation 5 (PS5) Physical Boxed Edition (73% OFF)',
+    categoryLabel: 'PS5 Games',
+    description:
+      'Physical boxed PlayStation 5 edition of Beast of Reincarnation developed by Game Freak and published with Fictions & Happinet, featuring evocative forest artwork of a lone warrior and white wolf companion from Temu at 4,174.50 DA / €28.07 (73% OFF down from 15,594.51 DA / €104.86 — save 11,420.01 DA).',
+  },
+  'prod-210': {
+    title: 'Resonance: A Plague Tale Legacy — PlayStation 5 (PS5) Physical Boxed Edition (76% OFF)',
+    categoryLabel: 'PS5 Games',
+    description:
+      'Physical boxed PlayStation 5 edition of Resonance: A Plague Tale Legacy developed by Asobo Studio and published by Focus Entertainment (PEGI 16) from Temu at 5,330.03 DA / €35.84 (76% OFF down from 21,800.48 DA / €146.59 — save 16,470.45 DA).',
+  },
+  'prod-211': {
+    title: 'Crimson Desert — PlayStation 5 (PS5) Physical Boxed Edition (42% OFF)',
+    categoryLabel: 'PS5 Games',
+    description:
+      'Physical boxed PlayStation 5 edition of Crimson Desert, the open-world action-adventure epic developed and published by Pearl Abyss (CERO Z) from Temu at 10,346.27 DA / €69.57 (42% OFF down from 17,927.88 DA / €120.55 — save 7,581.61 DA).',
+  },
+  'prod-212': {
+    title: '3D Virtual Reality VR Headset Glasses with Adjustable Lens Dials & Soft Cushion (65% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Immersive 3D VR virtual reality headset for smartphones featuring dual-axis IPD and focal distance adjustment wheels, breathable cushioned face padding, and an adjustable elastic head strap for 3D movies and VR gaming from Temu at 1,336.97 DA / €8.99 (65% OFF down from 3,817.58 DA / €25.67 — save 2,480.61 DA).',
+  },
+  'prod-213': {
+    title: "Men's Black Breathable Polo Shirt with White-Trimmed Collar & Horse Emblem (60% OFF)",
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      "Classic men's short-sleeve black polo shirt featuring a crisp white-tipped fold-over collar, 3-button placket, and white embroidered horse logo on lightweight breathable stretch polyester fabric from Temu at 765.89 DA / €5.15 (60% OFF down from 1,925.89 DA / €12.95 — save 1,160.00 DA).",
+  },
+  'prod-214': {
+    title: "AURIONN D2 B237 Men's Sport Quartz Watch with Royal Blue Dial & Silicone Strap (68% OFF)",
+    categoryLabel: 'Touch of Style',
+    description:
+      "Sporty AURIONN D2 B237 men's quartz wristwatch featuring a matte black case, deep sunray blue dial with three subdials, luminous hands and baton indices, and a navy blue silicone strap (box not included) from Temu at 348.00 DA / €2.34 (68% OFF down from 1,093.07 DA / €7.35 — save 745.07 DA).",
+  },
+  'prod-215': {
+    title: 'GameSir Tegenaria Lite Wired Symmetric Game Controller (Retro Grey / White · 66% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'GameSir Tegenaria Lite wired symmetric gaming controller in classic retro styling featuring dual symmetrical analog sticks, responsive D-pad, Capture/Home/M buttons, and low-latency wired USB connection for PC and compatible platforms from Temu at 1,891.69 DA / €12.72 (66% OFF down from 5,591.77 DA / €37.60 — save 3,700.08 DA).',
+  },
+  'prod-216': {
+    title: "Men's 2-Piece White Gothic Y2K Streetwear Outfit: Graphic Tee & Sweatpants (60% OFF)",
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      "Crisp white 2-piece men's streetwear tracksuit set featuring a relaxed short-sleeve crewneck T-shirt with chest, sleeve, and bold back gothic winged graphic prints, paired with matching drawstring wide-leg sweatpants from Temu at 2,473.17 DA / €16.63 (60% OFF down from 6,180.69 DA / €41.56 — save 3,707.52 DA).",
+  },
+  'prod-217': {
+    title: '65% Compact 68-Key Wired Mechanical Gaming Keyboard (Blue Switches, Ice-Blue LED & Wave Art · 63% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Compact 65% 68-key wired USB-C mechanical gaming keyboard featuring clicky Blue switches, ice-blue LED backlighting, black-and-white dual-tone keycaps with Japanese Great Wave & Sun artwork on the Spacebar and Esc key (plus spare blank keycaps and puller included) from Temu at 3,386.29 DA / €22.77 (63% OFF down from 9,140.17 DA / €61.46 — save 5,753.88 DA).',
+  },
+  'prod-218': {
+    title: "Men's Purple & Black Fake 2-Piece Long-Sleeve Streetwear Tee with Star Graphic (62% OFF)",
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      "Trendy men's Y2K streetwear long-sleeve pullover tee featuring a fake two-piece layered look with a deep purple body, contrasting black long sleeves, crewneck collar, and distressed black star & WISDOM chest print from Temu at 1,131.74 DA / €7.61 (62% OFF down from 2,950.55 DA / €19.84 — save 1,818.81 DA).",
+  },
+  'prod-219': {
+    title: "Men's Cream Cable-Knit Half-Zip Polo Collar Sweater (Old Money Style · 65% OFF)",
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      "Classic Old Money style men's cable-knit pullover sweater in cream white featuring a textured braided knit pattern, fold-over polo collar, quarter-zip placket with leather pull tab, and ribbed cuffs & hem (sweater only) from Temu at 2,492.50 DA / €16.76 (65% OFF down from 7,037.31 DA / €47.32 — save 4,544.81 DA).",
+  },
+  'prod-220': {
+    title: 'GTA VI (Grand Theft Auto 6) Pastel Pink Pullover Gaming Hoodie with Sleeve & Hood Prints (62% OFF)',
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      'Pastel pink fleece pullover gaming hoodie featuring the vibrant Vice City gradient Grand Theft Auto VI logo on the chest, bold sleeve typography prints along both arms, a matching mini VI logo on the back of the hood, white drawstrings, and a front kangaroo pocket from Temu at 1,827.74 DA / €12.29 (62% OFF down from 4,764.91 DA / €32.04 — save 2,937.17 DA).',
+  },
+  'prod-221': {
+    title: "Men's White Long-Sleeve Designer Shirt with Asymmetric Tie Strap & Black Necktie (62% OFF)",
+    categoryLabel: 'T-Shirts Hub',
+    description:
+      "Crisp white men's tailored long-sleeve button-down dress shirt featuring a structured pointed collar, buttoned cuffs, a signature asymmetric buttoned front overlay strap, and a coordinated black necktie for modern smart-casual and formal looks from Temu at 1,442.56 DA / €9.70 (62% OFF down from 3,762.55 DA / €25.30 — save 2,319.99 DA).",
+  },
+  'prod-222': {
+    title: 'Wired RGB Mecha Gaming Mouse with 4-Level 3200 DPI & Braided USB Cable (64% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Ergonomic wired FPS gaming mouse featuring a matte black & chrome mecha chassis, vibrant RGB LED accent lighting, glowing scroll wheel, 4 adjustable DPI levels (1200/1800/2400/3200 DPI), side macro buttons, and a durable braided USB cable from Temu at 792.66 DA / €5.33 (64% OFF down from 2,203.99 DA / €14.82 — save 1,411.33 DA).',
+  },
+  'prod-223': {
+    title: '11-in-1 Aluminum USB-C Hub Docking Station (4K HDMI, VGA, RJ45 Ethernet, SD/TF & PD · 64% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Sleek brushed aluminum 11-in-1 USB-C multiport adapter hub equipped with 4K Ultra HD HDMI, VGA display output, RJ45 Gigabit Ethernet port, multiple USB-A ports, SD & MicroSD card readers, 3.5mm audio jack, and USB-C PD pass-through charging for laptops, tablets, and phones from Temu at 871.48 DA / €5.86 (64% OFF down from 2,441.94 DA / €16.42 — save 1,570.46 DA).',
+  },
+  'prod-224': {
+    title: '10-Inch Android 16 Tablet 2-in-1 Bundle (26GB RAM / 128GB ROM + Keyboard, Mouse, Case & Stylus · 51% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Complete 10-inch Android 16 2-in-1 tablet PC featuring 26GB RAM (6+20GB expanded) and 128GB internal storage, bundled with a wireless Bluetooth keyboard, wireless mouse, tri-fold stand protective case, screen protector, touch stylus pen, and USB-C cable from Temu at 10,673.45 DA / €71.77 (51% OFF down from 21,978.94 DA / €147.79 — save 11,305.49 DA).',
+  },
+  'prod-225': {
+    title: 'RGB Racing Steering Wheel Set with 6-Speed H-Pattern Shifter, Dual Pedals & Paddle Shifters (39% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Immersive simulation racing steering wheel bundle featuring a perforated grip wheel with red center stripe, RGB center halo ring, metallic dual paddle shifters, full directional & action controls, an external 6-speed H-pattern manual gear shifter unit, and a dual-pedal floor base with fold-out heel rest from Temu at €135.47 (39% OFF down from €223.53).',
+  },
+  'prod-226': {
+    title: 'VRG Pro 3D Virtual Reality Headset with Integrated Stereo Headphones for Racing Games & Cinema (62% OFF)',
+    categoryLabel: 'Tech & Gadgets',
+    description:
+      'Immersive VRG Pro 3D VR headset built for smartphones, featuring integrated over-ear stereo surround headphones, a padded adjustable head strap, and wide-field HD optical lenses for 3D gaming and home cinema from Temu at €25.03 (62% OFF down from €65.17).',
   },
 };
 
@@ -3971,12 +4260,12 @@ export const PRODUCT_TRUE_IDENTITY: Record<string, ProductTrueIdentity> = {
   'prod-187': {
     arName: 'سروال رياضي رجالي رمادي واسع بطبعة حروف بيضاء',
     enName: "Men's Grey Wide-Leg Bubble Letter Graphic Sweatpants",
-    typeAr: 'سروال رياضي رجالي · ملابس الرجال · T-Shirts Hub · Temu',
-    typeEn: "Men's Wide-Leg Sweatpants · Men's Clothing · T-Shirts Hub · Temu",
+    typeAr: 'سروال رياضي واسع · ملابس وسراويل · Comfort & Style · Temu',
+    typeEn: "Men's Wide-Leg Sweatpants · Apparel & Pants · Comfort & Style · Temu",
     isGenericTitle: false,
     keywords: [
-      'تيمو', 'سروال', 'بنطلون', 'سروال رياضي', 'جوغر', 'باغي', 'واسع', 'رمادي', 'أبيض', 'غرافيك', 'حروف', 'ستريت وير', 'رجالي', 'رجال', 'ملابس الرجال', 'ملابس رجالية',
-      'temu', 'sweatpants', 'joggers', 'wide leg', 'baggy', 'track pants', 'trousers', 'grey', 'gray', 'charcoal', 'white', 'graphic', 'bubble letter', 'streetwear', 'men', 'menswear', 'mens clothing',
+      'تيمو', 'سروال', 'سراويل', 'بنطلون', 'بناطيل', 'سروال رياضي', 'جوغر', 'باغي', 'واسع', 'رمادي', 'أبيض', 'غرافيك', 'حروف', 'ستريت وير', 'رجالي', 'رجال', 'ملابس الرجال', 'ملابس وسراويل', 'comfort & style',
+      'temu', 'sweatpants', 'joggers', 'wide leg', 'baggy', 'track pants', 'trousers', 'grey', 'gray', 'charcoal', 'white', 'graphic', 'bubble letter', 'streetwear', 'men', 'menswear', 'apparel & pants',
     ],
   },
   'prod-188': {
@@ -3988,6 +4277,424 @@ export const PRODUCT_TRUE_IDENTITY: Record<string, ProductTrueIdentity> = {
     keywords: [
       'تيمو', 'سويت شيرت', 'كنزة', 'بلوفر', 'تيشرت', 'شتوي', 'مبطن', 'فرو', 'دافئ', 'حراري', 'عنابي', 'أحمر داكن', 'رجالي', 'رجال', 'ملابس الرجال', 'ملابس رجالية',
       'temu', 'sweatshirt', 'pullover', 'crewneck', 'fleece lined', 'sherpa', 'thermal', 'warm', 'winter', 'burgundy', 'maroon', 'wine red', 'men', 'menswear', 'mens clothing',
+    ],
+  },
+  'prod-189': {
+    arName: 'حامل وقالب شق وتثبيت مخفي 2 في 1 ENJOYWOOD للراوتر',
+    enName: 'ENJOYWOOD Adjustable 2-in-1 Invisible Fastener Slotting Bracket & Mortising Jig',
+    typeAr: 'قالب نجارة وأداة راوتر · أدوات وورشة · Tools & Hardware · Banggood',
+    typeEn: 'Woodworking Mortising Jig · Tools & Hardware · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'انجوي وود', 'قالب', 'محدد', 'حامل', 'تثبيت مخفي', 'شق', 'حفر', 'تفريز', 'راوتر', 'تشذيب', 'ماكينة تشذيب', 'نجارة', 'أدراج', 'خزائن', 'ألومنيوم', 'أدوات', 'معدات', 'ورشة',
+      'banggood', 'enjoywood', '2 in 1', 'adjustable', 'invisible fastener', 'slotting bracket', 'mortising jig', 'wood trimmer', 'router', 'drawer handle', 'punching template', 'woodworking', 'tools', 'hardware', 'workshop',
+    ],
+  },
+  'prod-190': {
+    arName: 'طاولة راوتر مكتبية للنجارة ENJOYWOOD مع مقياس زاوية ودليل',
+    enName: 'ENJOYWOOD Bench-Top Router Table Workbench with Miter Gauge & Fence',
+    typeAr: 'طاولة راوتر ونجارة · أدوات وورشة · Tools & Hardware · Banggood',
+    typeEn: 'Bench-Top Router Table Workbench · Tools & Hardware · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'انجوي وود', 'طاولة راوتر', 'طاولة نجارة', 'طاولة عمل', 'بنك عمل', 'راوتر', 'تشذيب', 'تفريز', 'مقياس زاوية', 'دليل', 'شفط غبار', 'نجارة', 'أدوات', 'معدات', 'ورشة',
+      'banggood', 'enjoywood', 'benchtop', 'bench top', 'router table', 'workbench', 'miter gauge', 'profile fence', 'dust collection', 'dust port', 'woodworking', 'router', 'tools', 'hardware', 'workshop',
+    ],
+  },
+  'prod-191': {
+    arName: 'منزلق وقالب توجيه لطاولة الراوتر ENJOYWOOD لأبواب الخزائن',
+    enName: 'ENJOYWOOD Hooked On Wood Precision Router Table Rail Coping Sled',
+    typeAr: 'منزلق وأداة راوتر · أدوات وورشة · Tools & Hardware · Banggood',
+    typeEn: 'Precision Router Table Coping Sled · Tools & Hardware · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'انجوي وود', 'منزلق', 'قالب', 'موجه', 'طاولة راوتر', 'راوتر', 'تشذيب', 'تفريز', 'أبواب خزائن', 'أدراج', 'وصلات خشب', 'أمان', 'تثبيت', 'نجارة', 'أدوات', 'معدات', 'ورشة',
+      'banggood', 'enjoywood', 'hooked on wood', 'coping sled', 'rail coping sled', 'rail guide', 'router table', 'cabinet door', 'drawer fronts', 'woodworking', 'jig', 'clamps', 'tools', 'hardware', 'workshop',
+    ],
+  },
+  'prod-192': {
+    arName: 'نظام مفصلات طاولة العمل HONGDUI H040 لمسارات T-Slot',
+    enName: 'HONGDUI H040 BenchTop Quick-Mount Hinge System for T-Slot Tracks',
+    typeAr: 'نظام مفصلات وتوجيه للنجارة · أدوات وورشة · Tools & Hardware · Banggood',
+    typeEn: 'BenchTop MFT Hinge System · Tools & Hardware · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'هونغدوي', 'هونجدوي', 'مفصلات', 'طاولة عمل', 'مسار', 'قضيب توجيه', 'راوتر', 'نجارة', 'ألومنيوم', 'فولاذ', 'دقيق', 'أدوات', 'معدات', 'ورشة',
+      'banggood', 'hongdui', 'h040', 'mft hinge system', 'benchtop', 'quick mount', 'hinge system', 't-slot', 'tracks', 'guide rail', 'quad setup', 'aluminum', 'stainless steel', 'woodworking', 'routing', 'tools', 'hardware', 'workshop',
+    ],
+  },
+  'prod-193': {
+    arName: 'جهاز ألعاب التلفاز الكلاسيكي X10 Ultra 4K مع 4 أذرع تحكم و50,000 لعبة',
+    enName: 'X10 Ultra 128G 3D 4K Retro TV Game Stick with Quad Controller',
+    typeAr: 'جهاز ألعاب ريترو للتلفاز · عروض فلاش · أجهزة ألعاب الفيديو · Banggood',
+    typeEn: 'Retro TV Game Console · Flash Deal · Computers & Gaming · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'جهاز ألعاب', 'ألعاب تلفاز', 'كلاسيكي', 'ريتروا', 'ريتر', 'أذرع تحكم', 'يد تحكم', 'مانيط', '50000 لعبة', '128 جيجا', 'كونسول', 'محاكي',
+      'banggood', 'flash deal', 'flash deals', 'x10 ultra', 'game stick', 'tv game', 'retro', '4k', '3d', '905x3', 's905x3', '128g', '128gb', '50000 games', 'quad controller', '4 controllers', 'wireless gamepad', 'plug and play', 'classic console', 'gaming', 'emulator',
+    ],
+  },
+  'prod-194': {
+    arName: 'جهاز ألعاب التلفاز الكلاسيكي X10 Pro 128G مع ذراعي تحكم و50,000 لعبة',
+    enName: '128G X10 Pro 50000+ Games TV Game Stick with Dual 2.4G Wireless Controller',
+    typeAr: 'جهاز ألعاب ريترو للتلفاز · عروض فلاش · أجهزة ألعاب الفيديو · Banggood',
+    typeEn: 'Retro TV Game Console · Flash Deal · Computers & Gaming · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'جهاز ألعاب', 'ألعاب تلفاز', 'كلاسيكي', 'ريتروا', 'ريتر', 'ذراعي تحكم', 'يد تحكم', 'مانيط', '50000 لعبة', '128 جيجا', 'كونسول', 'محاكي',
+      'banggood', 'flash deal', 'flash deals', 'x10 pro', 'game stick', 'tv game', 'retro', '4k', '3d', 'emuelec', '128g', '128gb', '50000 games', 'dual controller', '2.4g wireless', 'wireless gamepad', 'hd output', 'plug and play', 'classic console', 'gaming', 'emulator',
+    ],
+  },
+  'prod-195': {
+    arName: 'جهاز ألعاب التلفاز الكلاسيكي M66 128G مع ذراعي تحكم و30+ محاكي',
+    enName: '128G M66 TV Game Console 4K HD Retro Gaming Stick with Dual 2.4G Controllers',
+    typeAr: 'جهاز ألعاب ريترو للتلفاز · عروض فلاش · أجهزة ألعاب الفيديو · Banggood',
+    typeEn: 'Retro TV Game Console · Flash Deal · Computers & Gaming · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'جهاز ألعاب', 'ألعاب تلفاز', 'كلاسيكي', 'ريتروا', 'ذراعي تحكم', 'يد تحكم', 'مانيط', '128 جيجا', 'كونسول', 'محاكي', 'بي اس بي', 'لينكس',
+      'banggood', 'flash deal', 'flash deals', 'm66', 'game console', 'gaming stick', 'tv game', 'retro', '4k', 'hd', 'linux', 'psp', '30+ emulators', '128g', '128gb', 'dual wireless', '2.4g controller', 'plug and play', 'home entertainment', 'gaming',
+    ],
+  },
+  'prod-196': {
+    arName: 'جهاز ألعاب التلفاز الكلاسيكي G66 128G بدقة 4K مع ذراعي تحكم و35,000 لعبة',
+    enName: '128G G66 TV Game Console Quad-core 4K 3D 35000+ Games Retro Console',
+    typeAr: 'جهاز ألعاب ريترو للتلفاز · عروض فلاش · أجهزة ألعاب الفيديو · Banggood',
+    typeEn: 'Retro TV Game Console · Flash Deal · Computers & Gaming · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'جهاز ألعاب', 'ألعاب تلفاز', 'كلاسيكي', 'ريتروا', 'ذراعي تحكم', 'يد تحكم', 'مانيط', '128 جيجا', '35000 لعبة', 'كونسول', 'رباعي النواة',
+      'banggood', 'flash deal', 'flash deals', 'g66', 'tv game console', 'retro gaming console', 'quad-core', '4k', '3d', '128g', '128gb', '35000+ games', 'open-source', 'dual wireless controllers', 'gaming',
+    ],
+  },
+  'prod-197': {
+    arName: 'وحدة تحكم ألعاب لاسلكية CX-268 بشاشة تفاعلية ذكية وعصي Hall Effect',
+    enName: 'CX-268 Wireless Gaming Controller with Smart Interactive Display & Hall Triggers',
+    typeAr: 'ذراع تحكم ألعاب لاسلكية · إلكترونيات وملحقات تقنية · Banggood',
+    typeEn: 'Wireless Gaming Controller · Tech & Gadgets · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'ذراع تحكم', 'يد تحكم', 'وحدة تحكم', 'مانيط', 'جويستيك', 'شاشة ذكية', 'تفاعلية', 'هال افيكت', 'توربو', 'أزرار خلفية', 'بلايستيشن 4', 'سويتش', 'كمبيوتر', 'اندرويد', 'ايفون',
+      'banggood', 'cx-268', 'cx268', 'wireless controller', 'gaming controller', 'gamepad', 'smart display', 'interactive display', 'hall joystick', 'hall trigger', 'hall effect', 'rgb', 'turbo', 'programmable back buttons', '1000mah', 'ps4', 'switch', 'pc', 'android', 'ios',
+    ],
+  },
+  'prod-198': {
+    arName: 'جهاز ألعاب التلفاز الكلاسيكي M8 Pro 128G مع ذراعي تحكم و40,000 لعبة',
+    enName: '128G M8 Pro 4K HD TV Game Console with Dual 2.4G Wireless Controllers',
+    typeAr: 'جهاز ألعاب ريترو للتلفاز · عروض فلاش · أجهزة ألعاب الفيديو · Banggood',
+    typeEn: 'Retro TV Game Console · Flash Deal · Computers & Gaming · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'جهاز ألعاب', 'ألعاب تلفاز', 'كلاسيكي', 'ريتروا', 'أركيد', 'ذراعي تحكم', 'يد تحكم', 'مانيط', '128 جيجا', '40000 لعبة', 'كونسول', 'لينكس',
+      'banggood', 'flash deal', 'flash deals', 'm8 pro', 'game stick', 'tv game console', 'arcade system', 'retro games', '4k', 'hd', 'linux', 'open source', '128g', '128gb', '40000+ games', 'dual controllers', '2.4g wireless', 'plug and play', 'gaming',
+    ],
+  },
+  'prod-199': {
+    arName: 'محطة شحن مكتبية Blitzwolf BW-S31 بقوة 240W GaN مع 6 منافذ وشاشة رقمية',
+    enName: 'Blitzwolf BW-S31 240W 6-Port GaN USB PD Desktop Fast Charging Station',
+    typeAr: 'شاحن ومحطة شحن سريع · هواتف وملحقاتها · عروض فلاش · Banggood',
+    typeEn: 'GaN Fast Desktop Charger · Mobile Phones & Accessories · Flash Deal · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'شاحن', 'شاحن سريع', 'محطة شحن', 'شاحن مكتبي', 'ايفون', 'ماك بوك', 'ساعة ابل', 'ايربودز', 'تايب سي', 'شاشة رقمية', 'هواتف', 'ملحقات',
+      'banggood', 'flash deal', 'blitzwolf', 'bw-s31', 'bws31', 'gan', '240w', '6 port', 'usb pd', 'usb-c', 'usb-a', 'qc', 'fast charger', 'charging station', 'digital display', 'iphone 16', 'iphone 15', 'macbook pro', 'airpods', 'apple watch', 'mobile accessories',
+    ],
+  },
+  'prod-200': {
+    arName: 'محطة شحن مكتبية BlitzWolf BW-S33 بقوة 420W GaN مع 8 منافذ وشاشة رقمية',
+    enName: 'BlitzWolf BW-S33 420W 8-Port GaN USB PD Desktop Fast Charging Station',
+    typeAr: 'شاحن ومحطة شحن سريع · هواتف وملحقاتها · عروض فلاش · Banggood',
+    typeEn: 'GaN Fast Desktop Charger · Mobile Phones & Accessories · Flash Deal · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'كوبون', 'شاحن', 'شاحن سريع', 'محطة شحن', 'شاحن مكتبي', 'ايفون', 'ماك بوك', 'لابتوب', 'تايب سي', 'شاشة رقمية', 'هواتف', 'ملحقات',
+      'banggood', 'flash deal', 'bg0e4721', 'blitzwolf', 'bw-s33', 'bws33', 'gan', '420w', '8 port', 'usb pd', 'usb-c', 'usb-a', '140w', '100w', '60w', 'qc', 'fast charger', 'charging station', 'digital display', 'mobile accessories',
+    ],
+  },
+  'prod-201': {
+    arName: 'مكعب شحن ومقبس جداري BlitzWolf BW-EC2 8 في 1 بقدرة 4000W',
+    enName: 'BlitzWolf BW-EC2 8-in-1 Wall Cube Socket EU Plug 4000W with 4 AC + 2 USB-A + 2 USB-C',
+    typeAr: 'مكعب شحن ومقبس طاقة · هواتف وملحقاتها · عروض فلاش · Banggood',
+    typeEn: 'Wall Cube Power Charger · Mobile Phones & Accessories · Flash Deal · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'مقبس', 'موزع كهرباء', 'شاحن جداري', 'مكعب شحن', 'تايب سي', 'سفر', 'منزل', 'هواتف', 'ملحقات',
+      'banggood', 'flash deal', 'blitzwolf', 'bw-ec2', 'bwec2', 'wall cube', '8 in 1', 'power outlet extender', 'eu plug', '4000w', '4 ac outlets', 'usb-c', 'usb-a', 'switch', 'travel', 'bedroom', 'mobile accessories',
+    ],
+  },
+  'prod-202': {
+    arName: 'محطة شحن مكتبية Bakeey WLX-60E بقوة 210W GaN مع كابلين قابلين للسحب',
+    enName: 'Bakeey WLX-60E 210W 6-Port GaN Desktop Charging Station with Dual Stretching Cables',
+    typeAr: 'شاحن ومحطة شحن سريع · هواتف وملحقاتها · عروض فلاش · Banggood',
+    typeEn: 'GaN Retractable Desktop Charger · Mobile Phones & Accessories · Flash Deal · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'باكي', 'شاحن', 'شاحن سريع', 'محطة شحن', 'شاحن مكتبي', 'كابل سحب', 'ايفون 17', 'ايفون 16', 'هواوي', 'اوبو', 'فيفو', 'تايب سي', 'هواتف', 'ملحقات',
+      'banggood', 'flash deal', 'bakeey', 'wlx-60e', 'wlx60e', 'gan', '210w', '6 port', 'retractable cable', 'stretching cable', 'dual stretch', 'usb pd', 'usb-c', 'usb-a', 'eu plug', 'iphone 17', 'iphone 16', 'huawei', 'oppo', 'vivo', 'charging station',
+    ],
+  },
+  'prod-203': {
+    arName: 'محطة شحن مكتبية نحيفة BlitzWolf BW-S30 بقوة 175W GaN مع 6 منافذ',
+    enName: 'BlitzWolf BW-S30 175W 6-Port GaN Slim Desktop Fast Charger with Digital Display',
+    typeAr: 'شاحن ومحطة شحن سريع · هواتف وملحقاتها · عروض فلاش · Banggood',
+    typeEn: 'GaN Slim Desktop Charger · Mobile Phones & Accessories · Flash Deal · Banggood',
+    isGenericTitle: false,
+    keywords: [
+      'بانجود', 'بانقود', 'فلاش', 'عروض فلاش', 'كوبون', 'شاحن', 'شاحن سريع', 'محطة شحن', 'شاحن مكتبي', 'لابتوب', 'تايب سي', 'شاشة رقمية', 'هواتف', 'ملحقات',
+      'banggood', 'flash deal', 'bg0c3ed8', 'blitzwolf', 'bw-s30', 'bws30', 'gan', '175w', '6 port', 'usb pd', 'usb-c', 'usb-a', '100w', '60w', '20w', 'fast charger', 'desktop charger', 'digital display', 'mobile accessories',
+    ],
+  },
+  'prod-204': {
+    arName: 'مسدس تدليك العضلات الكهربائي المحمول مع 4 رؤوس ومنفذ USB-C',
+    enName: 'Portable Deep-Tissue Electric Massage Gun with 4 Heads & USB-C',
+    typeAr: 'جهاز تدليك ومساج للعضلات · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: 'Portable Muscle Massage Gun · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'مسدس تدليك', 'مساج', 'جهاز تدليك', 'تدليك عضلات', 'استشفاء عضلي', 'رقبة', 'ظهر', 'رياضة', 'أجهزة كهربائية', 'تايب سي', 'إلكترونيات',
+      'temu', 'massage gun', 'fascia gun', 'muscle massager', 'deep tissue', 'percussion massager', '4 heads', 'usb-c', 'led', 'fitness', 'recovery', 'neck', 'back', 'electronics', 'gadgets',
+    ],
+  },
+  'prod-205': {
+    arName: 'سماعة رأس للألعاب خفيفة الوزن 274غ بإضاءة RGB وميكروفون عازل للضوضاء',
+    enName: 'Ultra-Lightweight 274g White RGB Gaming Headset with 50mm Drivers & Mic',
+    typeAr: 'سماعة رأس للألعاب · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: 'RGB Over-Ear Gaming Headset · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'سماعة', 'سماعات', 'سماعة رأس', 'سماعة قيمنق', 'ألعاب', 'ميكروفون', 'عزل ضوضاء', 'بلايستيشن', 'اكس بوكس', 'سويتش', 'كمبيوتر', 'بيضاء',
+      'temu', 'gaming headset', 'headphones', 'headset', 'rgb', '274g', 'lightweight', '50mm drivers', 'noise canceling mic', 'memory foam', 'pc', 'ps4', 'ps5', 'xbox', 'switch', 'white headset', 'gaming',
+    ],
+  },
+  'prod-206': {
+    arName: 'طقم ألعاب HXSJ لوحة مفاتيح بيد واحدة 35 مفتاحاً مع ماوس مثقب RGB',
+    enName: 'HXSJ 2-in-1 35-Key One-Handed RGB Gaming Keypad & Honeycomb Mouse Combo',
+    typeAr: 'طقم لوحة مفاتيح وماوس للألعاب · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: 'RGB One-Handed Keypad & Mouse Combo · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'كيبورد', 'لوحة مفاتيح', 'يد واحدة', 'ماوس', 'فأرة', 'ماوس ألعاب', 'طقم ألعاب', 'قيمنق', 'مثقب', 'كمبيوتر', 'بلايستيشن', 'موبايل',
+      'temu', 'hxsj', 'gaming combo', 'one handed keyboard', '35 key', 'keypad', 'wrist rest', 'honeycomb mouse', 'gaming mouse', 'rgb', 'wired', 'pc', 'fps', 'gaming',
+    ],
+  },
+  'prod-207': {
+    arName: 'حزمة ألعاب T-WOLF TF880 5 في 1 كيبورد وماوس وسماعة ومكبرا صوت ووسادة',
+    enName: 'T-WOLF TF880 5-in-1 RGB Gaming Keyboard Mouse Headset Speakers & Pad Kit',
+    typeAr: 'حزمة ألعاب متكاملة 5 في 1 · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: '5-in-1 RGB PC Gaming Bundle · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'كيبورد', 'لوحة مفاتيح', 'ماوس', 'فأرة', 'سماعة', 'سماعات', 'مكبر صوت', 'سبيكر', 'باف', 'باد ماوس', 'وسادة ماوس', 'طقم ألعاب', 'حزمة ألعاب', 'قيمنق', 'كمبيوتر',
+      'temu', 't-wolf', 'twolf', 'tf880', '5 in 1', 'game combination', 'gaming bundle', 'rgb keyboard', 'gaming mouse', 'headphones', 'headset', 'speakers', 'mouse pad', 'mouse mat', 'pc gaming', 'combo',
+    ],
+  },
+  'prod-208': {
+    arName: 'عجلة قيادة ألعاب السباقات QEOME مع ناقل حركة مدمج',
+    enName: 'QEOME Racing Game Steering Wheel with Built-In Gear Shifter',
+    typeAr: 'عجلة قيادة لألعاب السباق · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: 'Sim Racing Steering Wheel · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'عجلة قيادة', 'مقود', 'فولون', 'ألعاب سيارات', 'سباق', 'قيمنق', 'ناقل حركة', 'فيتاس', 'محاكي قيادة', 'كمبيوتر', 'بلايستيشن',
+      'temu', 'qeome', 'steering wheel', 'racing wheel', 'game steering wheel', 'gear shifter', 'sim racing', 'driving simulator', 'gaming', 'pc', 'controller',
+    ],
+  },
+  'prod-209': {
+    arName: 'لعبة Beast of Reincarnation لجهاز PS5 نسخة الأقراص',
+    enName: 'Beast of Reincarnation PS5 PlayStation 5 Physical Game',
+    typeAr: 'لعبة فيديو وأقراص · ألعاب PS5 · Temu',
+    typeEn: 'PlayStation 5 Video Game · PS5 Games · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'لعبة', 'ألعاب', 'قرص', 'سيدي', 'بلايستيشن 5', 'بي اس 5', 'اكشن', 'مغامرة', 'جيم فريك',
+      'temu', 'ps5', 'playstation 5', 'beast of reincarnation', 'game freak', 'fictions', 'happinet', 'cero', 'disc', 'physical edition', 'action rpg', 'video game',
+    ],
+  },
+  'prod-210': {
+    arName: 'لعبة Resonance A Plague Tale Legacy لجهاز PS5 نسخة الأقراص',
+    enName: 'Resonance: A Plague Tale Legacy PS5 Physical Boxed Game',
+    typeAr: 'لعبة فيديو وأقراص · ألعاب PS5 · Temu',
+    typeEn: 'PlayStation 5 Video Game · PS5 Games · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'لعبة', 'ألعاب', 'قرص', 'سيدي', 'بلايستيشن 5', 'بي اس 5', 'اكشن', 'مغامرة', 'اسوبو', 'فوكس',
+      'temu', 'ps5', 'playstation 5', 'resonance', 'a plague tale legacy', 'plague tale', 'asobo studio', 'focus entertainment', 'pegi 16', 'disc', 'physical edition', 'adventure', 'video game',
+    ],
+  },
+  'prod-211': {
+    arName: 'لعبة Crimson Desert لجهاز PS5 نسخة الأقراص',
+    enName: 'Crimson Desert PS5 PlayStation 5 Physical Boxed Game',
+    typeAr: 'لعبة فيديو وأقراص · ألعاب PS5 · Temu',
+    typeEn: 'PlayStation 5 Video Game · PS5 Games · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'لعبة', 'ألعاب', 'قرص', 'سيدي', 'بلايستيشن 5', 'بي اس 5', 'اكشن', 'عالم مفتوح', 'بيرل أبيس',
+      'temu', 'ps5', 'playstation 5', 'crimson desert', 'pearl abyss', 'cero z', 'disc', 'physical edition', 'open world', 'action adventure', 'video game',
+    ],
+  },
+  'prod-212': {
+    arName: 'نظارة الواقع الافتراضي ثلاثية الأبعاد VR Headset للهواتف',
+    enName: '3D Virtual Reality VR Headset Glasses with Adjustable Strap & Soft Cushion',
+    typeAr: 'نظارة واقع افتراضي 3D VR · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: '3D VR Headset Glasses · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'نظارة', 'واقع افتراضي', 'في ار', 'ثلاثية الأبعاد', 'ألعاب', 'أفلام', 'هاتف', 'موبايل', 'إلكترونيات',
+      'temu', 'vr', 'virtual reality', 'vr headset', 'vr glasses', '3d', 'immersive', 'adjustable strap', 'soft cushion', 'smartphone', 'gaming', 'movies', 'gadgets',
+    ],
+  },
+  'prod-213': {
+    arName: 'تيشيرت بولو رجالي أسود بياقة مخططة وشعار حصان مطرز',
+    enName: "Men's Black Breathable Polo Shirt with White-Trimmed Collar & Horse Emblem",
+    typeAr: 'تيشيرت بولو رجالي صيفي · ملابس وتيشيرتات · Temu',
+    typeEn: "Men's Polo Shirt · T-Shirts Hub · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'تيشيرت', 'قميص', 'بولو', 'رجالي', 'أسود', 'صيفي', 'كاجوال', 'رياضي', 'ياقة', 'حصان', 'ملابس',
+      'temu', 'polo', 'polo shirt', 'mens polo', 't-shirt', 'shirt', 'black', 'short sleeve', 'breathable', 'collar', 'horse', 'casual', 'summer', 'apparel',
+    ],
+  },
+  'prod-214': {
+    arName: 'ساعة يد رجالية رياضية كوارتز AURIONN D2 B237 بمينا أزرق وسوار سيليكون',
+    enName: "AURIONN D2 B237 Men's Sport Quartz Watch with Blue Dial & Silicone Strap",
+    typeAr: 'ساعة يد رجالية رياضية كوارتز · القسم المميز · Temu',
+    typeEn: "Men's Sport Quartz Watch · Touch of Style · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'ساعة', 'ساعة يد', 'ساعة رجالية', 'كوارتز', 'ساعة رياضية', 'أزرق', 'سيليكون', 'أوريون', 'إكسسوارات',
+      'temu', 'aurionn', 'd2 b237', 'watch', 'wristwatch', 'mens watch', 'sport watch', 'quartz', 'blue dial', 'silicone strap', 'chronograph look', 'lifestyle',
+    ],
+  },
+  'prod-215': {
+    arName: 'يد تحكم ألعاب سلكية GameSir Tegenaria Lite بتصميم متماثل',
+    enName: 'GameSir Tegenaria Lite Wired Symmetric Game Controller',
+    typeAr: 'وحدة تحكم ألعاب سلكية · إلكترونيات وملحقات ألعاب · Temu',
+    typeEn: 'Wired Game Controller · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'يد تحكم', 'ذراع تحكم', 'مانيط', 'وحدة تحكم', 'ألعاب', 'جيم باد', 'جيم سير', 'سلكية', 'كمبيوتر', 'بي سي',
+      'temu', 'gamesir', 'tegenaria lite', 'controller', 'gamepad', 'wired controller', 'symmetric', 'joystick', 'pc gaming', 'retro grey', 'electronics',
+    ],
+  },
+  'prod-216': {
+    arName: 'طقم ملابس رجالي قطعتين ستريت وير أبيض بطبعة غوثيك Y2K',
+    enName: "Men's 2-Piece White Gothic Y2K Streetwear Graphic Tee & Sweatpants Set",
+    typeAr: 'طقم ملابس قطعتين رجالي · تيشيرت وسروال رياضي · Temu',
+    typeEn: "Men's 2-Piece Streetwear Set · T-Shirts Hub · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'طقم', 'طقم ملابس', 'قطعتين', 'تيشيرت', 'سروال', 'سروال رياضي', 'أبيض', 'ستريت وير', 'غوثيك', 'رجالي', 'شبابي',
+      'temu', 'outfit', '2 piece set', 'tracksuit', 't-shirt', 'sweatpants', 'streetwear', 'y2k', 'gothic', 'white', 'mens apparel', 'graphic tee',
+    ],
+  },
+  'prod-217': {
+    arName: 'كيبورد ميكانيكي للألعاب 65% سلكي (68 مفتاحاً · مفاتيح Blue Switch)',
+    enName: '65% Compact 68-Key Wired Mechanical Gaming Keyboard with Blue Switches & Great Wave Art',
+    typeAr: 'لوحة مفاتيح ميكانيكية للألعاب · إلكترونيات وملحقات تقنية · Temu',
+    typeEn: '65% Mechanical Gaming Keyboard · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'كيبورد', 'لوحة مفاتيح', 'ميكانيكي', 'ألعاب', 'جيمنج', 'سلكي', 'بلو سويتش', '68 مفتاح', 'كمبيوتر', 'بي سي',
+      'temu', 'keyboard', 'mechanical keyboard', '65%', '68 key', 'blue switch', 'wired', 'usb-c', 'backlit', 'ice blue led', 'japanese wave', 'gaming keyboard', 'pc accessories',
+    ],
+  },
+  'prod-218': {
+    arName: 'تيشيرت رجالي أرجواني وأسود بأكمام طويلة مدمجة وطبعة نجمة',
+    enName: "Men's Purple & Black Fake 2-Piece Long-Sleeve Streetwear Tee with Star Graphic",
+    typeAr: 'تيشيرت ستريت وير أكمام طويلة · ملابس وتيشيرتات · Temu',
+    typeEn: "Men's Long-Sleeve Streetwear Tee · T-Shirts Hub · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'تيشيرت', 'قميص', 'أكمام طويلة', 'أرجواني', 'بنفسجي', 'أسود', 'ستريت وير', 'نجمة', 'رجالي', 'شبابي', 'كاجوال',
+      'temu', 't-shirt', 'tee', 'long sleeve', 'fake two piece', 'layered', 'purple', 'black', 'star graphic', 'wisdom', 'streetwear', 'y2k', 'mens apparel',
+    ],
+  },
+  'prod-219': {
+    arName: 'كنزة صوفية رجالية محبوكة بياقة بولو وسحاب نصفي (ستايل أولد ماني)',
+    enName: "Men's Cream Cable-Knit Half-Zip Polo Collar Sweater",
+    typeAr: 'كنزة شتوية محبوكة رجالية · ملابس وتيشيرتات · Temu',
+    typeEn: "Men's Cable-Knit Sweater · T-Shirts Hub · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'كنزة', 'سويتر', 'تريكو', 'صوف', 'بلوفر', 'ياقة', 'سحاب نصفي', 'أولد ماني', 'كريمي', 'أبيض', 'شتوي', 'رجالي',
+      'temu', 'sweater', 'pullover', 'knitwear', 'cable knit', 'half zip', 'quarter zip', 'polo collar', 'old money', 'cream', 'mens knit', 'winter apparel',
+    ],
+  },
+  'prod-220': {
+    arName: 'هودي جيمنج GTA VI وردي باستيل بطبعة الصدر والأكمام',
+    enName: 'GTA VI Grand Theft Auto 6 Pastel Pink Pullover Gaming Hoodie',
+    typeAr: 'هودي جيمنج شتوي · ملابس وهوديات · Temu',
+    typeEn: 'Gaming Pullover Hoodie · T-Shirts Hub · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'هودي', 'سويت شيرت', 'جي تي اي', 'قراند', 'gta 6', 'gta vi', 'وردي', 'ألعاب', 'جيمنج', 'شتوي', 'كاجوال', 'ملابس',
+      'temu', 'hoodie', 'pullover', 'sweatshirt', 'gta', 'gta 6', 'gta vi', 'grand theft auto', 'pink', 'pastel pink', 'gaming hoodie', 'vice city', 'apparel',
+    ],
+  },
+  'prod-221': {
+    arName: 'قميص رجالي أبيض بأكمام طويلة بتصميم غير متماثل مع ربطة عنق سوداء',
+    enName: "Men's White Long-Sleeve Designer Dress Shirt with Black Necktie",
+    typeAr: 'قميص رجالي رسمي وعصري · ملابس وقمصان · Temu',
+    typeEn: "Men's Designer Dress Shirt · T-Shirts Hub · Temu",
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'قميص', 'قميص رجالي', 'أبيض', 'أكمام طويلة', 'ربطة عنق', 'كرافات', 'رسمي', 'سهرة', 'كلاسيكي', 'ملابس',
+      'temu', 'shirt', 'dress shirt', 'white shirt', 'long sleeve', 'necktie', 'tie', 'asymmetric', 'designer', 'mens fashion', 'formal', 'smart casual', 'apparel',
+    ],
+  },
+  'prod-222': {
+    arName: 'ماوس ألعاب سلكي RGB بتصميم ميكا معدني 3200 DPI',
+    enName: 'Wired RGB Mecha FPS Gaming Mouse 3200 DPI',
+    typeAr: 'ماوس ألعاب سلكي RGB · إلكترونيات وملحقات كمبيوتر · Temu',
+    typeEn: 'Wired RGB Gaming Mouse · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'ماوس', 'فأرة', 'ألعاب', 'جيمنج', 'سلكي', 'إضاءة rgb', 'كمبيوتر', 'لابتوب', 'بي سي', 'dpi',
+      'temu', 'mouse', 'gaming mouse', 'wired mouse', 'rgb', 'mecha', 'fps', '3200 dpi', 'usb', 'braided cable', 'pc gaming', 'electronics',
+    ],
+  },
+  'prod-223': {
+    arName: 'موزع منافذ USB-C متعدد 11 في 1 من الألومنيوم (HDMI 4K وRJ45)',
+    enName: '11-in-1 Aluminum USB-C Multiport Hub Docking Station 4K HDMI VGA RJ45',
+    typeAr: 'محول وموزع منافذ USB-C · إلكترونيات وملحقات لابتوب · Temu',
+    typeEn: '11-in-1 USB-C Hub Adapter · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'موزع', 'محول', 'هاب', 'usb-c', 'تايب سي', 'hdmi', '4k', 'vga', 'إيثرنت', 'قارئ كروت', 'لابتوب', 'ماك بوك',
+      'temu', 'usb-c hub', '11 in 1', 'docking station', 'adapter', 'hdmi 4k', 'vga', 'ethernet', 'rj45', 'sd card reader', 'usb 3.0', 'pd charging', 'laptop accessories',
+    ],
+  },
+  'prod-224': {
+    arName: 'تابلت Android 16 شاشة 10 بوصة (26GB RAM + 128GB) مع كيبورد وماوس وحافظة',
+    enName: '10-Inch Android 16 2-in-1 Tablet Bundle (26GB RAM / 128GB + Keyboard & Mouse)',
+    typeAr: 'جهاز لوحي (تابلت 2 في 1) · إلكترونيات وأجهزة ذكية · Temu',
+    typeEn: '10-Inch Android 16 Tablet Bundle · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'تابلت', 'جهاز لوحي', 'أندرويد 16', '10 بوصة', '26 جيجا رام', '128 جيجا', 'كيبورد', 'ماوس', 'قلم', 'حافظة', 'دراسة',
+      'temu', 'tablet', 'android 16', '10 inch', '26gb ram', '128gb', '2 in 1 tablet', 'keyboard', 'mouse', 'stylus', 'case', 'electronics',
+    ],
+  },
+  'prod-225': {
+    arName: 'عجلة قيادة ألعاب السباقات RGB مع ناقل سرعات يدوي ودواستين',
+    enName: 'RGB Racing Steering Wheel Set with 6-Speed Shifter & Dual Pedals',
+    typeAr: 'عجلة قيادة لألعاب السباقات والمحاكاة · إلكترونيات وألعاب · Temu',
+    typeEn: 'Sim Racing Steering Wheel & Pedals Set · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'عجلة قيادة', 'دركسيون', 'مقود ألعاب', 'سباقات', 'دواسات', 'ناقل حركة', 'قير', 'محاكاة', 'ألعاب سيارات',
+      'temu', 'racing wheel', 'steering wheel', 'sim racing', 'gear shifter', 'pedals', 'gaming wheel', 'rgb', 'paddle shifters',
+    ],
+  },
+  'prod-226': {
+    arName: 'نظارة الواقع الافتراضي ثلاثية الأبعاد VRG Pro مع سماعات مدمجة',
+    enName: 'VRG Pro 3D VR Headset with Integrated Stereo Headphones',
+    typeAr: 'نظارة واقع افتراضي 3D مع سماعات · إلكترونيات وألعاب · Temu',
+    typeEn: '3D Virtual Reality Headset with Headphones · Tech & Gadgets · Temu',
+    isGenericTitle: false,
+    keywords: [
+      'تيمو', 'نظارة واقع افتراضي', 'في آر', 'vr', 'vrg', '3d', 'ثلاثية الأبعاد', 'سماعات', 'ألعاب', 'سينما', 'هاتف',
+      'temu', 'vr headset', 'virtual reality', 'vrg pro', '3d glasses', 'headphones', 'gaming', 'smartphone vr',
     ],
   },
 };
@@ -5415,17 +6122,19 @@ function detectSearchIntent(normQuery: string): SearchIntentSummary {
   };
 }
 
-function parseNoonDaNumeric(priceLabel?: string): number | undefined {
+function parseNoonDaNumeric(
+  priceLabel?: string,
+  overrideRates?: Record<string, number>,
+): number | undefined {
   if (!priceLabel) return undefined;
   const numeric = Number(priceLabel.replace(/[^0-9.]/g, ''));
   if (!numeric || Number.isNaN(numeric)) return undefined;
-  if (/AED/i.test(priceLabel)) {
-    return Number(((numeric / AED_PER_USD) * DA_PER_USD).toFixed(2));
-  }
+  const liveDzd = getCurrencyRatePerUsd('DZD', overrideRates);
+  const liveAed = getCurrencyRatePerUsd('AED', overrideRates);
   if (/USD|\$/i.test(priceLabel)) {
-    return Number((numeric * DA_PER_USD).toFixed(2));
+    return Number((numeric * liveDzd).toFixed(2));
   }
-  return numeric;
+  return Number(((numeric / (liveAed > 0 ? liveAed : AED_PER_USD)) * liveDzd).toFixed(2));
 }
 
 function getMainTargetAnchor(section: Product['section']): {
@@ -5597,7 +6306,10 @@ function buildAllUnifiedEntries(
         apparelGender,
         roleLabelAr: roleLabels.ar,
         roleLabelEn: roleLabels.en,
-        numericPriceDa: product.priceDa > 0 ? product.priceDa : undefined,
+        numericPriceDa:
+          product.priceDa > 0 || parseSecondaryPriceMeta(product.secondaryPrice)
+            ? getProductNativePriceInCurrency(product, 'DZD', liveFxRates)
+            : undefined,
         discountPercent,
         discountText: discountPercent ? (isEn ? `${discountPercent}% OFF` : `خصم ${discountPercent}%`) : undefined,
         targetView,
@@ -5668,7 +6380,7 @@ function buildAllUnifiedEntries(
         entityRole: 'perfume',
         roleLabelAr: roleLabels.ar,
         roleLabelEn: roleLabels.en,
-        numericPriceDa: parseNoonDaNumeric(item.priceLabel),
+        numericPriceDa: parseNoonDaNumeric(item.priceLabel, liveFxRates),
         discountPercent: parseDiscountPercentValue(item.discountLabel),
         targetView: 'noon',
         targetAnchor: 'signature-perfumes',
@@ -5752,7 +6464,7 @@ function buildAllUnifiedEntries(
         entityRole: inferredNoonRole,
         roleLabelAr: roleLabels.ar,
         roleLabelEn: roleLabels.en,
-        numericPriceDa: parseNoonDaNumeric(item.priceLabel),
+        numericPriceDa: parseNoonDaNumeric(item.priceLabel, liveFxRates),
         discountPercent: parseDiscountPercentValue(item.discountLabel),
         targetView: 'noon',
         targetAnchor: 'noon-products',

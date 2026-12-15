@@ -308,6 +308,9 @@ export function NoonShowcaseView({
                           ? 'Noon Cashback 10% Official Promotional Banner'
                           : 'بنر نون كاش باك 10% لكل منتجات نون'
                       }
+                      loading="eager"
+                      fetchPriority="high"
+                      variant="full"
                       onAllFailed={() => setPromoBannerError(true)}
                       className="h-full w-full object-cover"
                     />
@@ -628,7 +631,7 @@ export function NoonShowcaseView({
                     className="w-[226px] sm:w-[288px] shrink-0 snap-start flex rounded-2xl p-[1.5px] bg-gradient-to-b from-[#FB7185]/60 via-[#F472B6]/40 to-[#FBBF24]/30 shadow-[0_12px_32px_-12px_rgba(251,113,133,0.4)] transition-all duration-300 hover:shadow-[0_18px_42px_-10px_rgba(251,113,133,0.65)]"
                   >
                     <article className="obsidian-card-glow group w-full flex flex-col overflow-hidden rounded-[14px] bg-[#0D101A] transition-[transform,box-shadow] duration-200 ease-out will-change-transform hover:scale-[1.02] hover:-translate-y-0.5">
-                      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[#080A11]">
+                      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)]">
                         <a
                           href={item.affiliateUrl}
                           target="_blank"
@@ -637,26 +640,16 @@ export function NoonShowcaseView({
                           className="relative block h-full w-full overflow-hidden"
                         >
                           {hasImage ? (
-                            <>
-                              {isContainedImage && (
-                                <ResilientImage
-                                  src={item.imageUrl}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-85 blur-xl saturate-125"
-                                />
-                              )}
-                              <ResilientImage
-                                src={item.imageUrl}
-                                alt={localized.title}
-                                onAllFailed={() =>
-                                  setFailedImages((prev) => ({ ...prev, [item.id]: true }))
-                                }
-                                className={`relative z-10 h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
-                                  isContainedImage ? 'object-contain' : 'object-cover'
-                                }`}
-                              />
-                            </>
+                            <ResilientImage
+                              src={item.imageUrl}
+                              alt={localized.title}
+                              onAllFailed={() =>
+                                setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                              }
+                              className={`relative z-10 h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
+                                isContainedImage ? 'object-contain' : 'object-cover'
+                              }`}
+                            />
                           ) : (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#190913] to-[#260E1C] p-4 sm:p-6 text-center">
                               <Sparkles className="h-8 w-8 sm:h-9 sm:w-9 text-[#FB7185]" aria-hidden="true" />
@@ -905,7 +898,7 @@ export function NoonShowcaseView({
                       className="w-[226px] sm:w-[300px] shrink-0 snap-start flex rounded-2xl p-[1.5px] bg-gradient-to-b from-[#FACC15]/65 via-[#FF9900]/45 to-[#FDE047]/30 shadow-[0_12px_32px_-12px_rgba(250,204,21,0.38)] transition-all duration-300 hover:shadow-[0_18px_42px_-10px_rgba(250,204,21,0.68)]"
                     >
                       <article className="obsidian-card-glow group w-full flex flex-col overflow-hidden rounded-[14px] bg-[#0D101A] transition-[transform,box-shadow] duration-200 ease-out will-change-transform hover:scale-[1.02] hover:-translate-y-0.5">
-                        <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[#080A11]">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)]">
                           <a
                             href={item.affiliateUrl}
                             target="_blank"
@@ -914,22 +907,14 @@ export function NoonShowcaseView({
                             className="relative block h-full w-full overflow-hidden"
                           >
                             {hasImage ? (
-                              <>
-                                <ResilientImage
-                                  src={item.imageUrl}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-85 blur-xl saturate-125"
-                                />
-                                <ResilientImage
-                                  src={item.imageUrl}
-                                  alt={localized.title}
-                                  onAllFailed={() =>
-                                    setFailedImages((prev) => ({ ...prev, [item.id]: true }))
-                                  }
-                                  className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
-                                />
-                              </>
+                              <ResilientImage
+                                src={item.imageUrl}
+                                alt={localized.title}
+                                onAllFailed={() =>
+                                  setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                                }
+                                className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
                             ) : (
                               <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#14140B] p-4 sm:p-6 text-center">
                                 <Sparkles className="h-8 w-8 sm:h-9 sm:w-9 text-[#FACC15]" aria-hidden="true" />

@@ -1240,7 +1240,7 @@ async function startServer() {
   const GEO_IP_CACHE_TTL = 30 * 60 * 1000;
 
   let cachedFxRates: { ts: number; rates: Record<string, number> } | null = null;
-  const FX_CACHE_TTL = 60 * 60 * 1000;
+  const FX_CACHE_TTL = 15 * 60 * 1000;
 
   const isPrivateOrLoopbackIp = (ip: string): boolean => {
     const clean = ip.replace(/^::ffff:/i, '').trim();
@@ -1397,13 +1397,26 @@ async function startServer() {
 
   app.get('/api/fx-rates', async (_req: Request, res: Response) => {
     if (cachedFxRates && Date.now() - cachedFxRates.ts < FX_CACHE_TTL) {
-      res.json({ result: 'success', rates: cachedFxRates.rates });
+      res.json({ result: 'success', rates: cachedFxRates.rates, updatedAt: cachedFxRates.ts });
       return;
     }
 
+    const buildNormalizedRates = (raw: Record<string, unknown>): Record<string, number> => {
+      const normalized: Record<string, number> = {};
+      for (const [k, v] of Object.entries(raw)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+          normalized[k.toUpperCase()] = v;
+        }
+      }
+      normalized.USD = 1;
+      if (!normalized.DZD) normalized.DZD = 139.06;
+      if (!normalized.AED) normalized.AED = 3.6725;
+      return normalized;
+    };
+
     try {
       const erRes = await fetch('https://open.er-api.com/v6/latest/USD', {
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(4500),
       });
       if (erRes.ok) {
         const data = (await erRes.json()) as {
@@ -1411,50 +1424,43 @@ async function startServer() {
           rates?: Record<string, number>;
         };
         if (data?.result === 'success' && data.rates && typeof data.rates === 'object') {
-          const nextRates: Record<string, number> = {
-            ...data.rates,
-            DZD: 136.82,
-            AED: 3.6725,
-          };
+          const nextRates = buildNormalizedRates(data.rates);
           cachedFxRates = { ts: Date.now(), rates: nextRates };
-          res.json({ result: 'success', rates: nextRates });
+          res.json({ result: 'success', rates: nextRates, updatedAt: cachedFxRates.ts });
           return;
         }
       }
     } catch {
-      // Try secondary FX endpoint
+      // Try secondary bank FX endpoint
     }
 
-    try {
-      const fawazRes = await fetch(
-        'https://latest.currency-api.pages.dev/v1/currencies/usd.json',
-        { signal: AbortSignal.timeout(4000) },
-      );
-      if (fawazRes.ok) {
-        const data = (await fawazRes.json()) as {
-          usd?: Record<string, number>;
-        };
-        if (data?.usd && typeof data.usd === 'object') {
-          const nextRates: Record<string, number> = {};
-          for (const [k, v] of Object.entries(data.usd)) {
-            if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-              nextRates[k.toUpperCase()] = v;
-            }
+    const secondaryUrls = [
+      'https://latest.currency-api.pages.dev/v1/currencies/usd.json',
+      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
+    ];
+    for (const url of secondaryUrls) {
+      try {
+        const fawazRes = await fetch(url, { signal: AbortSignal.timeout(4500) });
+        if (fawazRes.ok) {
+          const data = (await fawazRes.json()) as {
+            usd?: Record<string, number>;
+          };
+          if (data?.usd && typeof data.usd === 'object') {
+            const nextRates = buildNormalizedRates(data.usd);
+            cachedFxRates = { ts: Date.now(), rates: nextRates };
+            res.json({ result: 'success', rates: nextRates, updatedAt: cachedFxRates.ts });
+            return;
           }
-          nextRates.DZD = 136.82;
-          nextRates.AED = 3.6725;
-          cachedFxRates = { ts: Date.now(), rates: nextRates };
-          res.json({ result: 'success', rates: nextRates });
-          return;
         }
+      } catch {
+        // Try next fallback
       }
-    } catch {
-      // Return empty fallback so client uses built-in rates
     }
 
     res.json({
       result: cachedFxRates ? 'success' : 'fallback',
       rates: cachedFxRates?.rates || {},
+      updatedAt: cachedFxRates?.ts || Date.now(),
     });
   });
 
@@ -2600,6 +2606,13 @@ Instructions:
     'kwcdn.com',
   ];
 
+  const IMAGE_PROXY_CACHE = new Map<
+    string,
+    { mime: string; buf: Buffer; ts: number }
+  >();
+  const IMAGE_PROXY_TTL_MS = 30 * 60 * 1000;
+  const IMAGE_PROXY_MAX_ENTRIES = 200;
+
   app.get('/api/image-proxy', async (req: Request, res: Response) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     if (!rawUrl || rawUrl.length > 2048) {
@@ -2629,8 +2642,19 @@ Instructions:
       return;
     }
 
+    const cacheKey = parsedUrl.toString();
+    const cached = IMAGE_PROXY_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < IMAGE_PROXY_TTL_MS) {
+      IMAGE_PROXY_CACHE.delete(cacheKey);
+      IMAGE_PROXY_CACHE.set(cacheKey, cached);
+      res.setHeader('Content-Type', cached.mime);
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      res.status(200).send(cached.buf);
+      return;
+    }
+
     try {
-      const upstream = await fetch(parsedUrl.toString(), {
+      const upstream = await fetch(cacheKey, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
@@ -2638,7 +2662,7 @@ Instructions:
           'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
         },
         redirect: 'follow',
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(8000),
       });
 
       if (!upstream.ok) {
@@ -2670,6 +2694,12 @@ Instructions:
         return;
       }
 
+      if (IMAGE_PROXY_CACHE.size >= IMAGE_PROXY_MAX_ENTRIES) {
+        const oldestKey = IMAGE_PROXY_CACHE.keys().next().value;
+        if (oldestKey) IMAGE_PROXY_CACHE.delete(oldestKey);
+      }
+      IMAGE_PROXY_CACHE.set(cacheKey, { mime: rawMime, buf, ts: Date.now() });
+
       res.setHeader('Content-Type', rawMime);
       res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
       res.status(200).send(buf);
@@ -2685,6 +2715,8 @@ Instructions:
   });
 
   if (!IS_PROD) {
+    const publicDir = path.resolve(__dirname, 'public');
+    app.use('/assets', express.static(path.join(publicDir, 'assets'), { maxAge: '1d' }));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2694,8 +2726,12 @@ Instructions:
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     const publicDir = path.resolve(__dirname, 'public');
-    app.use(express.static(distDir));
-    app.use(express.static(publicDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), { maxAge: '365d', immutable: true }),
+    );
+    app.use(express.static(distDir, { maxAge: '1h' }));
+    app.use(express.static(publicDir, { maxAge: '1d' }));
     app.get('/assets/*', (_req: Request, res: Response) => {
       res.status(404).end();
     });

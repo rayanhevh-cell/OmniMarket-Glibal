@@ -18,7 +18,8 @@ export interface WorldCurrencyOption {
   decimals: number;
 }
 
-export const DA_PER_USD = 136.82;
+export const HISTORICAL_DA_PER_USD = 136.82;
+export const DA_PER_USD = 139.06;
 export const AED_PER_USD = 3.6725;
 
 export const WORLD_LANGUAGES: WorldLanguageOption[] = [
@@ -70,10 +71,10 @@ export const WORLD_LANGUAGES: WorldLanguageOption[] = [
 
 export const BASE_WORLD_CURRENCIES: WorldCurrencyOption[] = [
   // Primary Store & Arab World Currencies
-  { code: 'DZD', nameEn: 'Algerian Dinar', nameAr: 'الدينار الجزائري', symbol: 'DA', ratePerUsd: 136.82, decimals: 2 },
+  { code: 'DZD', nameEn: 'Algerian Dinar', nameAr: 'الدينار الجزائري', symbol: 'DA', ratePerUsd: 139.06, decimals: 2 },
   { code: 'USD', nameEn: 'US Dollar', nameAr: 'الدولار الأمريكي', symbol: '$', ratePerUsd: 1, decimals: 2 },
-  { code: 'EUR', nameEn: 'Euro', nameAr: 'اليورو', symbol: '€', ratePerUsd: 0.92, decimals: 2 },
-  { code: 'GBP', nameEn: 'British Pound', nameAr: 'الجنيه الإسترليني', symbol: '£', ratePerUsd: 0.79, decimals: 2 },
+  { code: 'EUR', nameEn: 'Euro', nameAr: 'اليورو', symbol: '€', ratePerUsd: 0.9269, decimals: 2 },
+  { code: 'GBP', nameEn: 'British Pound', nameAr: 'الجنيه الإسترليني', symbol: '£', ratePerUsd: 0.774, decimals: 2 },
   { code: 'AED', nameEn: 'UAE Dirham', nameAr: 'الدرهم الإماراتي', symbol: 'AED', ratePerUsd: 3.6725, decimals: 2 },
   { code: 'SAR', nameEn: 'Saudi Riyal', nameAr: 'الريال السعودي', symbol: 'SAR', ratePerUsd: 3.75, decimals: 2 },
   { code: 'QAR', nameEn: 'Qatari Riyal', nameAr: 'الريال القطري', symbol: 'QAR', ratePerUsd: 3.64, decimals: 2 },
@@ -81,9 +82,9 @@ export const BASE_WORLD_CURRENCIES: WorldCurrencyOption[] = [
   { code: 'BHD', nameEn: 'Bahraini Dinar', nameAr: 'الدينار البحريني', symbol: 'BHD', ratePerUsd: 0.376, decimals: 3 },
   { code: 'OMR', nameEn: 'Omani Rial', nameAr: 'الريال العماني', symbol: 'OMR', ratePerUsd: 0.385, decimals: 3 },
   { code: 'JOD', nameEn: 'Jordanian Dinar', nameAr: 'الدينار الأردني', symbol: 'JOD', ratePerUsd: 0.709, decimals: 3 },
-  { code: 'EGP', nameEn: 'Egyptian Pound', nameAr: 'الجنيه المصري', symbol: 'EGP', ratePerUsd: 49.5, decimals: 2 },
-  { code: 'MAD', nameEn: 'Moroccan Dirham', nameAr: 'الدرهم المغربي', symbol: 'MAD', ratePerUsd: 9.85, decimals: 2 },
-  { code: 'TND', nameEn: 'Tunisian Dinar', nameAr: 'الدينار التونسي', symbol: 'TND', ratePerUsd: 3.11, decimals: 3 },
+  { code: 'EGP', nameEn: 'Egyptian Pound', nameAr: 'الجنيه المصري', symbol: 'EGP', ratePerUsd: 54.09, decimals: 2 },
+  { code: 'MAD', nameEn: 'Moroccan Dirham', nameAr: 'الدرهم المغربي', symbol: 'MAD', ratePerUsd: 10.19, decimals: 2 },
+  { code: 'TND', nameEn: 'Tunisian Dinar', nameAr: 'الدينار التونسي', symbol: 'TND', ratePerUsd: 3.103, decimals: 3 },
   { code: 'LYD', nameEn: 'Libyan Dinar', nameAr: 'الدينار الليبي', symbol: 'LYD', ratePerUsd: 4.82, decimals: 3 },
   { code: 'IQD', nameEn: 'Iraqi Dinar', nameAr: 'الدينار العراقي', symbol: 'IQD', ratePerUsd: 1310, decimals: 0 },
   { code: 'LBP', nameEn: 'Lebanese Pound', nameAr: 'الليرة اللبنانية', symbol: 'LBP', ratePerUsd: 89500, decimals: 0 },
@@ -96,7 +97,7 @@ export const BASE_WORLD_CURRENCIES: WorldCurrencyOption[] = [
   { code: 'KMF', nameEn: 'Comorian Franc', nameAr: 'الفرنك القمري', symbol: 'KMF', ratePerUsd: 454, decimals: 0 },
   // Europe & CIS
   { code: 'CHF', nameEn: 'Swiss Franc', nameAr: 'الفرنك السويسري', symbol: 'CHF', ratePerUsd: 0.88, decimals: 2 },
-  { code: 'TRY', nameEn: 'Turkish Lira', nameAr: 'الليرة التركية', symbol: '₺', ratePerUsd: 34.4, decimals: 2 },
+  { code: 'TRY', nameEn: 'Turkish Lira', nameAr: 'الليرة التركية', symbol: '₺', ratePerUsd: 51.24, decimals: 2 },
   { code: 'RUB', nameEn: 'Russian Ruble', nameAr: 'الروبل الروسي', symbol: '₽', ratePerUsd: 97.5, decimals: 2 },
   { code: 'UAH', nameEn: 'Ukrainian Hryvnia', nameAr: 'الهريفنيا الأوكرانية', symbol: '₴', ratePerUsd: 41.3, decimals: 2 },
   { code: 'BYN', nameEn: 'Belarusian Ruble', nameAr: 'الروبل البيلاروسي', symbol: 'BYN', ratePerUsd: 3.28, decimals: 2 },
@@ -267,8 +268,8 @@ export const CURRENCY_MAP = new Map<string, WorldCurrencyOption>(
   WORLD_CURRENCIES.map((c) => [c.code, c]),
 );
 
-const LIVE_FX_STORAGE_KEY = 'omnimarket_fx_rates_v1';
-const FX_TTL_MS = 12 * 60 * 60 * 1000;
+const LIVE_FX_STORAGE_KEY = 'omnimarket_fx_rates_v2';
+const FX_TTL_MS = 15 * 60 * 1000;
 
 let runtimeFxRates: Record<string, number> = {};
 try {
@@ -283,12 +284,21 @@ try {
   // Ignore cache errors
 }
 
+export function getRuntimeFxRates(): Record<string, number> {
+  return runtimeFxRates;
+}
+
 export async function refreshLiveExchangeRates(signal?: AbortSignal): Promise<Record<string, number>> {
   const applyNormalizedRates = (rawRates: Record<string, number>) => {
-    const nextRates: Record<string, number> = { ...rawRates };
-    // Keep catalog anchors consistent for DZD & AED
-    nextRates.DZD = DA_PER_USD;
-    nextRates.AED = AED_PER_USD;
+    const nextRates: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawRates)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        nextRates[k.toUpperCase()] = v;
+      }
+    }
+    nextRates.USD = 1;
+    if (!nextRates.DZD) nextRates.DZD = DA_PER_USD;
+    if (!nextRates.AED) nextRates.AED = AED_PER_USD;
     runtimeFxRates = nextRates;
     try {
       localStorage.setItem(
@@ -315,13 +325,26 @@ export async function refreshLiveExchangeRates(signal?: AbortSignal): Promise<Re
 
   try {
     const res = await fetch('https://open.er-api.com/v6/latest/USD', { signal });
-    if (!res.ok) return runtimeFxRates;
-    const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
-    if (data?.result === 'success' && data.rates && typeof data.rates === 'object') {
-      return applyNormalizedRates(data.rates);
+    if (res.ok) {
+      const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      if (data?.result === 'success' && data.rates && typeof data.rates === 'object') {
+        return applyNormalizedRates(data.rates);
+      }
     }
   } catch {
-    // Offline or blocked - keep built-in verified rates
+    // Try secondary public FX endpoint
+  }
+
+  try {
+    const secRes = await fetch('https://latest.currency-api.pages.dev/v1/currencies/usd.json', { signal });
+    if (secRes.ok) {
+      const data = (await secRes.json()) as { usd?: Record<string, number> };
+      if (data?.usd && typeof data.usd === 'object') {
+        return applyNormalizedRates(data.usd);
+      }
+    }
+  } catch {
+    // Offline or blocked - keep built-in verified bank rates
   }
   return runtimeFxRates;
 }
@@ -329,13 +352,18 @@ export async function refreshLiveExchangeRates(signal?: AbortSignal): Promise<Re
 export function getCurrencyOption(code: string): WorldCurrencyOption {
   const upper = String(code || 'USD').toUpperCase();
   const base = CURRENCY_MAP.get(upper);
-  if (base) return base;
+  const liveRate = runtimeFxRates[upper];
+  if (base) {
+    return typeof liveRate === 'number' && Number.isFinite(liveRate) && liveRate > 0
+      ? { ...base, ratePerUsd: liveRate }
+      : base;
+  }
   return {
     code: upper,
     nameEn: upper,
     nameAr: upper,
     symbol: upper,
-    ratePerUsd: runtimeFxRates[upper] || 1,
+    ratePerUsd: liveRate || 1,
     decimals: 2,
   };
 }
@@ -345,8 +373,6 @@ export function getCurrencyRatePerUsd(
   overrideRates?: Record<string, number>,
 ): number {
   const upper = String(code || 'USD').toUpperCase();
-  if (upper === 'DZD') return DA_PER_USD;
-  if (upper === 'AED') return AED_PER_USD;
   if (upper === 'USD') return 1;
   const fromOverride = overrideRates?.[upper];
   if (typeof fromOverride === 'number' && Number.isFinite(fromOverride) && fromOverride > 0) {
@@ -376,36 +402,33 @@ export function isArabicLang(lang: string): boolean {
   return String(lang || '').toLowerCase() === 'ar';
 }
 
-export function formatUsdInCurrency(
-  usdAmount: number,
+export function formatAmountInCurrency(
+  amount: number,
   currencyCode: string,
-  overrideRates?: Record<string, number>,
 ): string {
   const upper = String(currencyCode || 'USD').toUpperCase();
-  const safeUsd = Number.isFinite(usdAmount) && usdAmount > 0 ? usdAmount : 0;
-  const rate = getCurrencyRatePerUsd(upper, overrideRates);
-  const converted = safeUsd * rate;
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0;
 
   if (upper === 'DZD') {
-    if (converted <= 0) return '0.00 DA';
+    if (safeAmount <= 0) return '0.00 DA';
     return `${new Intl.NumberFormat('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(converted)} DA`;
+    }).format(safeAmount)} DA`;
   }
 
   if (upper === 'USD') {
     return `$${new Intl.NumberFormat('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(converted)}`;
+    }).format(safeAmount)}`;
   }
 
   const meta = getCurrencyOption(upper);
   const formattedNumber = new Intl.NumberFormat('en-US', {
     minimumFractionDigits: meta.decimals,
     maximumFractionDigits: meta.decimals,
-  }).format(converted);
+  }).format(safeAmount);
 
   if (['EUR', 'GBP', 'TRY', 'INR', 'JPY', 'CNY', 'KRW', 'RUB', 'UAH', 'THB', 'VND', 'PHP', 'PLN', 'ILS', 'BRL', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD'].includes(upper)) {
     try {
@@ -415,13 +438,24 @@ export function formatUsdInCurrency(
         currencyDisplay: 'narrowSymbol',
         minimumFractionDigits: meta.decimals,
         maximumFractionDigits: meta.decimals,
-      }).format(converted);
+      }).format(safeAmount);
     } catch {
       return `${meta.symbol}${formattedNumber}`;
     }
   }
 
   return `${formattedNumber} ${upper}`;
+}
+
+export function formatUsdInCurrency(
+  usdAmount: number,
+  currencyCode: string,
+  overrideRates?: Record<string, number>,
+): string {
+  const upper = String(currencyCode || 'USD').toUpperCase();
+  const safeUsd = Number.isFinite(usdAmount) && usdAmount > 0 ? usdAmount : 0;
+  const rate = getCurrencyRatePerUsd(upper, overrideRates);
+  return formatAmountInCurrency(safeUsd * rate, upper);
 }
 
 export const COUNTRY_TO_LANG: Record<string, string> = {
@@ -718,7 +752,8 @@ export function formatExchangeRateSummary(
   const upper = String(currencyCode || 'USD').toUpperCase();
   if (upper === 'USD') return '1 USD = 1.00 USD';
   const rate = getCurrencyRatePerUsd(upper, overrideRates);
-  const decimals = rate >= 100 ? 0 : rate >= 10 ? 2 : 3;
+  const meta = getCurrencyOption(upper);
+  const decimals = rate >= 1000 ? 0 : meta.decimals;
   const formatted = new Intl.NumberFormat('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,

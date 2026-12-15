@@ -27,9 +27,11 @@ import {
   formatProductPrimaryPrice,
   formatUsd,
   formatUsdInCurrency,
+  getCurrencyRatePerUsd,
   getLocalizedFragranceFields,
   getLocalizedNoonProductFields,
   getLocalizedProductFields,
+  getProductNativePriceInCurrency,
   getProductUsdAmount,
   isArabicLang,
   isRtlLang,
@@ -394,6 +396,11 @@ export function MiniAiRobot({
   }, [voiceLang, lang]);
 
   const allUnifiedCards = useMemo<UnifiedRobotCard[]>(() => {
+    const liveAedRate = getCurrencyRatePerUsd('AED', liveFxRates);
+    const liveDzdRate = getCurrencyRatePerUsd('DZD', liveFxRates);
+    const safeAedRate = liveAedRate > 0 ? liveAedRate : AED_PER_USD;
+    const safeDzdRate = liveDzdRate > 0 ? liveDzdRate : DA_PER_USD;
+
     const mainCards: UnifiedRobotCard[] = products.map((p) => {
       const enCopy = getLocalizedProductFields(p, 'en');
       const urlLower = p.affiliateUrl.toLowerCase();
@@ -407,7 +414,10 @@ export function MiniAiRobot({
               : urlLower.includes('temu')
                 ? 'Temu'
                 : 'AliExpress';
-      const usdNum = getProductUsdAmount(p);
+      const usdNum = getProductUsdAmount(p, liveFxRates);
+      const liveDa = getProductNativePriceInCurrency(p, 'DZD', liveFxRates);
+      const liveDaRounded = Math.round(liveDa * 100) / 100;
+      const liveArFormatted = formatProductPrimaryPrice(p, 'ar', 'DZD', liveFxRates);
 
       const coverMeta = gameCoverMeta?.[p.id];
       const gameAliases = coverMeta
@@ -428,9 +438,9 @@ export function MiniAiRobot({
         coverTitleAr: coverMeta?.detectedTitleAr || undefined,
         coverTitleEn: coverMeta?.detectedTitleEn || undefined,
         gameAliases,
-        priceDa: p.priceDa,
+        priceDa: liveDaRounded > 0 ? liveDaRounded : p.priceDa,
         priceUsdNum: usdNum,
-        priceFormatted: p.priceFormatted,
+        priceFormatted: liveArFormatted,
         priceUsd: formatUsd(usdNum),
         imageUrl: p.imageUrl,
         affiliateUrl: p.affiliateUrl,
@@ -448,11 +458,11 @@ export function MiniAiRobot({
     ).map((f) => {
       const enCopy = getLocalizedFragranceFields(f, 'en');
       const aedNum = parseFloat((f.priceLabel || '0').replace(/[^0-9.]/g, '')) || 0;
-      const usdNum = aedNum > 0 ? aedNum / AED_PER_USD : 0;
-      const approxDa = Math.round(usdNum * DA_PER_USD * 100) / 100;
+      const usdNum = aedNum > 0 ? aedNum / safeAedRate : 0;
+      const approxDa = Math.round(usdNum * safeDzdRate * 100) / 100;
       const arPrice =
         aedNum > 0
-          ? `${f.priceLabel} د.إ (${approxDa.toLocaleString('en-US')} DA)`
+          ? `${f.priceLabel} د.إ (${approxDa.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DA)`
           : 'السعر على صفحة نون';
 
       return {
@@ -478,11 +488,11 @@ export function MiniAiRobot({
     const noonCards: UnifiedRobotCard[] = NOON_SELECTED_PRODUCTS.map((n) => {
       const enCopy = getLocalizedNoonProductFields(n, 'en');
       const aedNum = parseFloat((n.priceLabel || '0').replace(/[^0-9.]/g, '')) || 0;
-      const usdNum = aedNum > 0 ? aedNum / AED_PER_USD : 0;
-      const approxDa = Math.round(usdNum * DA_PER_USD * 100) / 100;
+      const usdNum = aedNum > 0 ? aedNum / safeAedRate : 0;
+      const approxDa = Math.round(usdNum * safeDzdRate * 100) / 100;
       const arPrice =
         aedNum > 0
-          ? `${n.priceLabel} د.إ (${approxDa.toLocaleString('en-US')} DA)`
+          ? `${n.priceLabel} د.إ (${approxDa.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DA)`
           : 'السعر على صفحة نون';
 
       return {
@@ -493,6 +503,7 @@ export function MiniAiRobot({
         priceUsdNum: usdNum,
         priceFormatted: arPrice,
         priceUsd: formatUsd(usdNum),
+        rawAedPrice: n.priceLabel,
         imageUrl: n.imageUrl,
         affiliateUrl: n.affiliateUrl,
         platform: 'Noon',
@@ -505,7 +516,7 @@ export function MiniAiRobot({
     });
 
     return [...mainCards, ...perfumeCards, ...noonCards];
-  }, [products, gameCoverMeta]);
+  }, [products, gameCoverMeta, liveFxRates]);
 
   const catalogPayload = useMemo(
     () =>

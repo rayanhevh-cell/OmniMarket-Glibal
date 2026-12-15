@@ -31,6 +31,7 @@ import {
   type TranslatedProductCopy,
 } from '../data/i18n';
 import type { Product } from '../data/products';
+import { ResilientImage } from './ResilientImage';
 
 interface TruthOrDareAiGameProps {
   lang: StoreLang;
@@ -1023,10 +1024,9 @@ export function TruthOrDareAiGame({
                               key={item.id}
                               className="flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#0A0E17] p-2.5"
                             >
-                              <img
+                              <ResilientImage
                                 src={item.imageUrl}
                                 alt={displayTitle}
-                                referrerPolicy="no-referrer"
                                 className="h-14 w-14 shrink-0 rounded-lg bg-white object-contain p-1"
                               />
                               <div className="min-w-0 flex-1">

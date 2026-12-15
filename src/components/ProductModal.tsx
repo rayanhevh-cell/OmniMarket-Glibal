@@ -5,6 +5,7 @@ import {
   getLocalizedOriginLabel,
   getLocalizedProductFields,
   getLocalizedSectionLabel,
+  getProductSourceCurrency,
   isArabicLang,
   isRtlLang,
   tUi,
@@ -66,6 +67,9 @@ export function ProductModal({
   const showImage = Boolean(product.imageUrl) && !imageError;
   const localized = getLocalizedProductFields(product, lang, translatedCatalog);
   const displayPrice = formatProductPrimaryPrice(product, lang, currency, liveFxRates);
+  const activeCurrency = (currency || (isEn ? 'USD' : 'DZD')).toUpperCase();
+  const showSourceCheckoutPrice =
+    Boolean(product.secondaryPrice) && getProductSourceCurrency(product) !== activeCurrency;
 
   const handleCopyLink = async () => {
     const shareText = `${localized.title} — ${displayPrice}\n${product.affiliateUrl}`;
@@ -115,18 +119,13 @@ export function ProductModal({
                 className="pointer-events-none absolute inset-6 rounded-full bg-[#FF9900]/10 blur-2xl"
               />
               {showImage ? (
-                <div className="relative z-10 flex w-full items-center justify-center overflow-hidden rounded-xl bg-[#0B0F1A] ring-1 ring-white/15">
-                  {product.imageFit !== 'cover' && (
-                    <ResilientImage
-                      src={product.imageUrl}
-                      alt=""
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl saturate-125"
-                    />
-                  )}
+                <div className="relative z-10 flex w-full items-center justify-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(11,15,26,0.98)_75%)] ring-1 ring-white/15">
                   <ResilientImage
                     src={product.imageUrl}
                     alt={localized.title}
+                    loading="eager"
+                    fetchPriority="high"
+                    variant="full"
                     onAllFailed={() => setImageError(true)}
                     className={`relative z-10 max-h-[210px] sm:max-h-[250px] md:max-h-[320px] w-full ${
                       product.imageFit === 'cover'
@@ -175,7 +174,7 @@ export function ProductModal({
                     >
                       {displayPrice}
                     </p>
-                    {!isEn && product.secondaryPrice && (currency || 'DZD').toUpperCase() === 'DZD' && (
+                    {showSourceCheckoutPrice && (
                       <span
                         dir="ltr"
                         className="tabular-nums text-sm font-semibold text-[#94A3B8]"

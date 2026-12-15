@@ -160,6 +160,9 @@ export function HeroSection({
                         ? 'Global curated products showcase featuring AI tech, watches, perfumes, gaming gear, fashion, and precision tools'
                         : 'تشكيلة مبهرجة من منتجات العالم المختارة: تقنيات الذكاء الاصطناعي، الساعات، العطور، أجهزة الألعاب، الأزياء والأدوات'
                     }
+                    loading="eager"
+                    fetchPriority="high"
+                    variant="full"
                     onAllFailed={() => setImgError(true)}
                     className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
                   />

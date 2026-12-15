@@ -51,7 +51,9 @@ import {
   getManualRegionPreference,
   getPreferredSectionOrderForRegion,
   getProductTrueIdentity,
+  getProductUsdAmount,
   getRegionZone,
+  getRuntimeFxRates,
   getStoreSearchHints,
   getUrlCountryOverride,
   inferApparelGender,
@@ -988,7 +990,9 @@ export default function App() {
   const [currency, setCurrency] = useState<StoreCurrency>(() =>
     getInitialStoreCurrency(getInitialStoreLang()),
   );
-  const [liveFxRates, setLiveFxRates] = useState<Record<string, number>>({});
+  const [liveFxRates, setLiveFxRates] = useState<Record<string, number>>(() =>
+    getRuntimeFxRates(),
+  );
   const [translatedCatalog, setTranslatedCatalog] = useState<
     Record<string, TranslatedProductCopy>
   >({});
@@ -1265,11 +1269,36 @@ export default function App() {
   }, [lang, isRtl, isAr, visitorCountry]);
 
   useEffect(() => {
-    refreshLiveExchangeRates().then((rates) => {
-      if (rates) {
-        setLiveFxRates(rates);
+    let active = true;
+    let lastCheckedAt = 0;
+
+    const syncRates = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckedAt < 60_000) return;
+      lastCheckedAt = now;
+      refreshLiveExchangeRates().then((rates) => {
+        if (active && rates && Object.keys(rates).length > 0) {
+          setLiveFxRates(rates);
+        }
+      });
+    };
+
+    syncRates(true);
+    const intervalId = window.setInterval(() => syncRates(true), 15 * 60 * 1000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncRates(false);
       }
-    });
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, []);
 
   useEffect(() => {
@@ -1671,10 +1700,14 @@ export default function App() {
         return true;
       });
       if (sortMode === 'price-asc') {
-        return [...matched].sort((a, b) => a.priceDa - b.priceDa);
+        return [...matched].sort(
+          (a, b) => getProductUsdAmount(a, liveFxRates) - getProductUsdAmount(b, liveFxRates),
+        );
       }
       if (sortMode === 'price-desc') {
-        return [...matched].sort((a, b) => b.priceDa - a.priceDa);
+        return [...matched].sort(
+          (a, b) => getProductUsdAmount(b, liveFxRates) - getProductUsdAmount(a, liveFxRates),
+        );
       }
       return matched;
     }
@@ -1689,10 +1722,14 @@ export default function App() {
       });
 
     if (sortMode === 'price-asc') {
-      return [...matched].sort((a, b) => a.priceDa - b.priceDa);
+      return [...matched].sort(
+        (a, b) => getProductUsdAmount(a, liveFxRates) - getProductUsdAmount(b, liveFxRates),
+      );
     }
     if (sortMode === 'price-desc') {
-      return [...matched].sort((a, b) => b.priceDa - a.priceDa);
+      return [...matched].sort(
+        (a, b) => getProductUsdAmount(b, liveFxRates) - getProductUsdAmount(a, liveFxRates),
+      );
     }
     return matched;
   }, [
@@ -1702,6 +1739,7 @@ export default function App() {
     sortMode,
     searchQuery,
     indexedSearchResponse,
+    liveFxRates,
   ]);
 
   const latestProducts = useMemo(
@@ -2194,8 +2232,10 @@ export default function App() {
             gameCoverMeta={gameCoverMeta}
             products={visibleProducts}
             savedIds={savedIds}
+            compareIds={compareIds}
             initialGame={playInitialGame}
             onToggleSave={toggleSaveProduct}
+            onToggleCompare={toggleCompareProduct}
             onQuickView={handleOpenQuickView}
             onSwitchToMainStore={() => {
               setPlayInitialGame(null);
@@ -2693,21 +2733,13 @@ export default function App() {
                     key={item.id}
                     className="group flex h-full flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0C0F18] transition-all hover:border-[#FBBF24]/50 hover:shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
                   >
-                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#080A11]">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)]">
                       {item.imageUrl ? (
-                        <>
-                          <ResilientImage
-                            src={item.imageUrl}
-                            alt=""
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-85 blur-xl saturate-125"
-                          />
-                          <ResilientImage
-                            src={item.imageUrl}
-                            alt={item.title}
-                            className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                          />
-                        </>
+                        <ResilientImage
+                          src={item.imageUrl}
+                          alt={item.title}
+                          className="relative z-10 h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                        />
                       ) : null}
                       {item.discountText && (
                         <span className="absolute top-2 start-2 z-20 rounded bg-[#B91C1C] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
@@ -2805,7 +2837,7 @@ export default function App() {
               </div>
 
               {/* Region-aware dynamic storefront layout ordering */}
-              {getPreferredSectionOrderForRegion(visitorCountry).map((sectionId: MainStoreSectionId) => {
+              {getPreferredSectionOrderForRegion(visitorCountry).map((sectionId: MainStoreSectionId, sectionIdx: number) => {
                 if (sectionId === 'latest') {
                   return (
                     <ThemedShowcaseSection
@@ -2828,6 +2860,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2853,6 +2886,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2878,6 +2912,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2903,6 +2938,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2928,6 +2964,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2953,6 +2990,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -2978,6 +3016,7 @@ export default function App() {
                       onQuickView={handleOpenQuickView}
                       compareIds={compareIds}
                       onToggleCompare={toggleCompareProduct}
+                      isTopSection={sectionIdx === 0}
                     />
                   );
                 }
@@ -3019,6 +3058,7 @@ export default function App() {
                     onQuickView={handleOpenQuickView}
                     compareIds={compareIds}
                     onToggleCompare={toggleCompareProduct}
+                    isTopSection={sectionIdx === 0}
                   />
                 );
               })}
@@ -3287,7 +3327,7 @@ export default function App() {
       </footer>
 
       {/* Floating Product Comparison Tray */}
-      {compareProducts.length > 0 && activeView !== 'play' && (
+      {compareProducts.length > 0 && (
         <div
           className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-40 mx-auto max-w-xl"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}

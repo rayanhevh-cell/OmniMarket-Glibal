@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles, X, Zap } from 'lucide-react';
 import {
   isArabicLang,
   isRtlLang,
@@ -40,6 +40,7 @@ interface ThemedShowcaseSectionProps {
   compareIds?: string[];
   onToggleCompare?: (id: string) => void;
   layout?: 'strip' | 'grid-or-strip';
+  isTopSection?: boolean;
 }
 
 interface ThemeVisualConfig {
@@ -634,9 +635,11 @@ export function ThemedShowcaseSection({
   compareIds = [],
   onToggleCompare,
   layout = 'strip',
+  isTopSection = false,
 }: ThemedShowcaseSectionProps) {
   const stripRef = useRef<HTMLDivElement | null>(null);
   const [platformFilter, setPlatformFilter] = useState<GamingPlatformFilter>('all');
+  const [flashDealsOpen, setFlashDealsOpen] = useState(false);
   const isEn = !isArabicLang(lang);
   const isRtl = isRtlLang(lang);
   const visual = THEME_CONFIGS[theme];
@@ -648,6 +651,11 @@ export function ThemedShowcaseSection({
       ps5: products.filter((p) => matchesGamingPlatform(p, 'ps5')).length,
       xbox: products.filter((p) => matchesGamingPlatform(p, 'xbox')).length,
     };
+  }, [products, theme]);
+
+  const flashDealProducts = useMemo(() => {
+    if (theme !== 'gaming-pc') return [];
+    return products.filter((p) => p.isFlashDeal);
   }, [products, theme]);
 
   const displayedProducts = useMemo(() => {
@@ -804,67 +812,143 @@ export function ThemedShowcaseSection({
           </div>
 
           {theme === 'gaming-pc' && (
-            <div
-              role="group"
-              aria-label={isEn ? 'Filter consoles by platform' : 'تصفية أجهزة الألعاب حسب المنصة'}
-              className="relative z-10 mb-3 sm:mb-4 flex items-center gap-1.5 sm:gap-2 overflow-x-auto sm:flex-wrap pb-1 sm:pb-0 custom-scrollbar"
-            >
-              {(
-                [
-                  {
-                    id: 'ps4' as const,
-                    label: 'PS4',
-                    count: platformCounts.ps4,
-                    activeClass:
-                      'border-[#60A5FA] bg-[#1D4ED8]/35 text-white shadow-[0_0_16px_rgba(59,130,246,0.45)]',
-                  },
-                  {
-                    id: 'ps5' as const,
-                    label: 'PS5',
-                    count: platformCounts.ps5,
-                    activeClass:
-                      'border-[#38BDF8] bg-[#0284C7]/35 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]',
-                  },
-                  {
-                    id: 'xbox' as const,
-                    label: 'Xbox',
-                    count: platformCounts.xbox,
-                    activeClass:
-                      'border-[#34D399] bg-[#059669]/35 text-[#ECFDF5] shadow-[0_0_16px_rgba(16,185,129,0.45)]',
-                  },
-                ]
-              ).map((tab) => {
-                const isSelected = platformFilter === tab.id;
-                return (
+            <div className="relative z-10 mb-3 sm:mb-4 space-y-3">
+              <div
+                role="group"
+                aria-label={isEn ? 'Filter consoles by platform' : 'تصفية أجهزة الألعاب حسب المنصة'}
+                className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto sm:flex-wrap pb-1 sm:pb-0 custom-scrollbar"
+              >
+                {flashDealProducts.length > 0 && (
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => handleTogglePlatform(tab.id)}
-                    aria-pressed={isSelected}
-                    className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-extrabold tracking-wide transition-all cursor-pointer ${
-                      isSelected
-                        ? tab.activeClass
-                        : 'border-[#38BDF8]/30 bg-[#081A2C]/90 text-[#BAE6FD] hover:border-[#38BDF8] hover:bg-[#0C4A6E]/60 hover:text-white'
+                    onClick={() => setFlashDealsOpen((prev) => !prev)}
+                    aria-expanded={flashDealsOpen}
+                    aria-controls="gaming-flash-deals-panel"
+                    className={`group relative flex h-[76px] w-[86px] sm:h-[84px] sm:w-[96px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border p-1.5 text-center transition-all cursor-pointer ${
+                      flashDealsOpen
+                        ? 'border-[#F59E0B] bg-gradient-to-br from-[#F59E0B]/30 via-[#EA580C]/20 to-[#0B172A] shadow-[0_0_20px_rgba(245,158,11,0.45)]'
+                        : 'border-[#F59E0B]/45 bg-gradient-to-br from-[#1C1408] via-[#0B192C] to-[#081526] hover:border-[#FBBF24] hover:shadow-[0_0_16px_rgba(245,158,11,0.28)]'
                     }`}
                   >
-                    <span dir="ltr">{tab.label}</span>
-                    <span
-                      className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-bold ${
-                        isSelected ? 'bg-black/30 text-white' : 'bg-[#0C4A6E]/60 text-[#7DD3FC]'
+                    <span className="tabular-nums absolute top-1.5 end-1.5 rounded bg-[#F59E0B] px-1.5 py-0.5 text-[10px] font-black leading-none text-[#0B1120]">
+                      {flashDealProducts.length}
+                    </span>
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/40 group-hover:scale-105 transition-transform">
+                      <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    </span>
+                    <span className="text-[11px] font-extrabold leading-tight text-white">
+                      {isEn ? 'Flash Deals' : 'عروض فلاش'}
+                    </span>
+                  </button>
+                )}
+
+                {(
+                  [
+                    {
+                      id: 'ps4' as const,
+                      label: 'PS4',
+                      count: platformCounts.ps4,
+                      activeClass:
+                        'border-[#60A5FA] bg-[#1D4ED8]/35 text-white shadow-[0_0_16px_rgba(59,130,246,0.45)]',
+                    },
+                    {
+                      id: 'ps5' as const,
+                      label: 'PS5',
+                      count: platformCounts.ps5,
+                      activeClass:
+                        'border-[#38BDF8] bg-[#0284C7]/35 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]',
+                    },
+                    {
+                      id: 'xbox' as const,
+                      label: 'Xbox',
+                      count: platformCounts.xbox,
+                      activeClass:
+                        'border-[#34D399] bg-[#059669]/35 text-[#ECFDF5] shadow-[0_0_16px_rgba(16,185,129,0.45)]',
+                    },
+                  ]
+                ).map((tab) => {
+                  const isSelected = platformFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleTogglePlatform(tab.id)}
+                      aria-pressed={isSelected}
+                      className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-extrabold tracking-wide transition-all cursor-pointer ${
+                        isSelected
+                          ? tab.activeClass
+                          : 'border-[#38BDF8]/30 bg-[#081A2C]/90 text-[#BAE6FD] hover:border-[#38BDF8] hover:bg-[#0C4A6E]/60 hover:text-white'
                       }`}
                     >
-                      {tab.count}
-                    </span>
-                    {isSelected && <X className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />}
-                  </button>
-                );
-              })}
+                      <span dir="ltr">{tab.label}</span>
+                      <span
+                        className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                          isSelected ? 'bg-black/30 text-white' : 'bg-[#0C4A6E]/60 text-[#7DD3FC]'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                      {isSelected && <X className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {flashDealsOpen && flashDealProducts.length > 0 && (
+                <div
+                  id="gaming-flash-deals-panel"
+                  className="rounded-2xl border border-[#F59E0B]/45 bg-gradient-to-br from-[#191206]/95 via-[#0B172A]/95 to-[#071120]/95 p-3.5 sm:p-5 shadow-[0_16px_40px_-18px_rgba(245,158,11,0.38)]"
+                >
+                  <div className="mb-3.5 flex items-center justify-between gap-2 border-b border-[#F59E0B]/25 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Zap className="h-4 w-4 text-[#FBBF24] fill-current" aria-hidden="true" />
+                      <h4 className="text-sm sm:text-base font-extrabold text-white">
+                        {isEn ? 'Gaming Flash Deals' : 'عروض فلاش أجهزة الألعاب'}
+                      </h4>
+                      <span className="tabular-nums rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[11px] font-bold text-[#FDE68A]">
+                        {flashDealProducts.length}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFlashDealsOpen(false)}
+                      aria-label={isEn ? 'Close Flash Deals' : 'إغلاق عروض فلاش'}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+                    {flashDealProducts.map((product) => (
+                      <div
+                        key={`gaming-flash-${product.id}`}
+                        className="flex rounded-2xl p-[1.5px] bg-gradient-to-b from-[#F59E0B]/70 via-[#38BDF8]/35 to-white/10 [&>article]:w-full [&>article]:border-transparent [&>article]:rounded-[14px]"
+                      >
+                        <ProductCard
+                          lang={lang}
+                          currency={currency}
+                          liveFxRates={liveFxRates}
+                          translatedCatalog={translatedCatalog}
+                          product={product}
+                          isSaved={savedIds.includes(product.id)}
+                          onToggleSave={onToggleSave}
+                          onQuickView={onQuickView}
+                          isCompared={compareIds.includes(product.id)}
+                          onToggleCompare={onToggleCompare}
+                          compactMobile
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* Highlighted Products Showcase Bay */}
           <div ref={stripRef} className={containerClasses}>
-            {displayedProducts.map((product) => (
+            {displayedProducts.map((product, idx) => (
               <div
                 key={product.id}
                 className={`relative ${
@@ -885,6 +969,7 @@ export function ThemedShowcaseSection({
                   isCompared={compareIds.includes(product.id)}
                   onToggleCompare={onToggleCompare}
                   compactMobile
+                  priorityImage={isTopSection && idx < 4}
                 />
               </div>
             ))}

@@ -35,8 +35,10 @@ interface PlayDiscoverViewProps {
   gameCoverMeta?: Record<string, GameCoverSearchMeta>;
   products: Product[];
   savedIds: string[];
+  compareIds?: string[];
   initialGame?: LaunchedPlayGame | null;
   onToggleSave: (id: string) => void;
+  onToggleCompare?: (id: string) => void;
   onQuickView: (product: Product) => void;
   onSwitchToMainStore: () => void;
   onCloseInitialGame?: () => void;
@@ -50,8 +52,10 @@ export function PlayDiscoverView({
   gameCoverMeta,
   products,
   savedIds,
+  compareIds = [],
   initialGame = null,
   onToggleSave,
+  onToggleCompare,
   onQuickView,
   onSwitchToMainStore,
   onCloseInitialGame,
@@ -412,6 +416,8 @@ export function PlayDiscoverView({
                     isSaved={savedIds.includes(product.id)}
                     onToggleSave={onToggleSave}
                     onQuickView={onQuickView}
+                    isCompared={compareIds.includes(product.id)}
+                    onToggleCompare={onToggleCompare}
                     compactMobile
                   />
                 </div>
@@ -484,6 +490,8 @@ export function PlayDiscoverView({
                     isSaved={savedIds.includes(product.id)}
                     onToggleSave={onToggleSave}
                     onQuickView={onQuickView}
+                    isCompared={compareIds.includes(product.id)}
+                    onToggleCompare={onToggleCompare}
                     compactMobile
                   />
                 </div>

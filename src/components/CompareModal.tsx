@@ -5,6 +5,7 @@ import {
   getLocalizedOriginLabel,
   getLocalizedProductFields,
   getLocalizedSectionLabel,
+  getProductUsdAmount,
   isArabicLang,
   isRtlLang,
   tUi,
@@ -52,10 +53,10 @@ export function CompareModal({
 
   if (!isOpen) return null;
 
-  const pricedProducts = products.filter((p) => p.priceDa > 0);
-  const lowestPriceDa =
+  const pricedProducts = products.filter((p) => getProductUsdAmount(p, liveFxRates) > 0);
+  const lowestPriceUsd =
     pricedProducts.length > 1
-      ? Math.min(...pricedProducts.map((p) => p.priceDa))
+      ? Math.min(...pricedProducts.map((p) => getProductUsdAmount(p, liveFxRates)))
       : null;
 
   return (
@@ -133,7 +134,8 @@ export function CompareModal({
                 const localized = getLocalizedProductFields(product, lang, translatedCatalog);
                 const priceDisplay = formatProductPrimaryPrice(product, lang, currency, liveFxRates);
                 const isBestPrice =
-                  lowestPriceDa !== null && product.priceDa === lowestPriceDa;
+                  lowestPriceUsd !== null &&
+                  Math.abs(getProductUsdAmount(product, liveFxRates) - lowestPriceUsd) < 0.005;
 
                 return (
                   <article
@@ -154,23 +156,16 @@ export function CompareModal({
                       }
                       className={`absolute top-2 ${
                         isRtl ? 'left-2' : 'right-2'
-                      } z-10 inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-white/15 bg-[#090B12]/90 text-[#94A3B8] hover:border-red-400/50 hover:text-red-300`}
+                      } z-20 inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-white/15 bg-[#090B12]/90 text-[#94A3B8] hover:border-red-400/50 hover:text-red-300`}
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
 
-                    <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#080A11]">
-                      {product.imageFit !== 'cover' && (
-                        <ResilientImage
-                          src={product.imageUrl}
-                          alt=""
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl saturate-125"
-                        />
-                      )}
+                    <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(8,10,17,0.96)_72%)]">
                       <ResilientImage
                         src={product.imageUrl}
                         alt={localized.title}
+                        loading="eager"
                         className={`relative z-10 h-full w-full ${
                           product.imageFit === 'cover'
                             ? 'object-cover'
